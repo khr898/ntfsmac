@@ -14,7 +14,7 @@ jobs:
     name: shellcheck + bats
     runs-on: macos-26 # arm64 (Apple Silicon) runner — required, no Intel fallback (L7)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           submodules: recursive
       - name: Install shellcheck + bats-core
@@ -35,12 +35,13 @@ jobs:
           brew install llvm lld umoci xz util-linux gettext pkg-config
           echo "/opt/homebrew/opt/llvm/bin" >> $GITHUB_PATH
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: 'stable'
+          go-version: '1.27.4' # = GO_TOOLCHAIN in build/sources.lock
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-12-07
         with:
+          toolchain: stable
           targets: aarch64-unknown-linux-musl
       - name: bats
         run: tests/run-all.sh
@@ -49,11 +50,13 @@ jobs:
     name: cargo test (vendored crates)
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           submodules: recursive
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-12-07
+        with:
+          toolchain: stable
       - name: Install build dependencies
         run: |
           brew install llvm lld xz util-linux gettext pkg-config
@@ -65,6 +68,6 @@ jobs:
     name: swift build (GUI)
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: swift build
       - run: swift test --no-parallel

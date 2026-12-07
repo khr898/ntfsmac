@@ -178,3 +178,19 @@ gopins() {
   grep -q 'apply_cargo_security_pins' "$REPO_ROOT/build/init-rootfs.sh"
   grep -q 'apply_cargo_security_pins' "$REPO_ROOT/build/build-all.sh"
 }
+
+@test "every GitHub Actions step is pinned to a full commit SHA" {
+  run grep -hnE '^\s*-?\s*uses:' "$REPO_ROOT"/.github/workflows/*.yml
+  [ "$status" -eq 0 ]
+  bad="$(printf '%s\n' "$output" | grep -vE 'uses: [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}( |$)' || true)"
+  [ -z "$bad" ] || { echo "not SHA-pinned: $bad"; false; }
+}
+
+@test "CI builds with the locked Go toolchain" {
+  want="$("$REPO_ROOT/build/lib/lock.sh" get GO_TOOLCHAIN)"
+  run grep -hoE "go-version: '[^']+'" "$REPO_ROOT"/.github/workflows/*.yml
+  [ "$status" -eq 0 ]
+  while IFS= read -r line; do
+    [ "$line" = "go-version: '${want#go}'" ] || { echo "mismatch: $line vs $want"; false; }
+  done <<<"$output"
+}
