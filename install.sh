@@ -119,12 +119,11 @@ install_binaries() {
     install_runtime_file "$REPO_ROOT/vendor/bin/$bin" "$PREFIX/libexec/$bin" || return 1
   done
 
-  local kf
-  for kf in Image Image-4K; do
-    if [[ -f "$REPO_ROOT/vendor/kernel/$kf" ]]; then
-      cp "$REPO_ROOT/vendor/kernel/$kf" "$PREFIX/libexec/$kf" || return 1
-    fi
-  done
+  if [[ -f "$REPO_ROOT/vendor/kernel/Image" ]]; then
+    cp "$REPO_ROOT/vendor/kernel/Image" "$PREFIX/libexec/Image" || return 1
+  fi
+  # Image-4K is no longer shipped (see build/fetch-prebuilt.sh); drop the copy older installs left.
+  rm -f "$PREFIX/libexec/Image-4K"
 
   # modules.squashfs goes in $PREFIX/lib, not $PREFIX/libexec: init-rootfs's own
   # copyLinuxModules() reads it from prefixDir/lib/modules.squashfs (real path, read

@@ -75,6 +75,7 @@ main() {
   fetch_asset "${libkrunfw_release}/${images_asset}" "$images_tmp" "$images_sha256" "libkrunfw images" || exit 1
   tar xzf "$images_tmp" -C "$KERNEL_DIR"
   rm -f "$images_tmp"
+  drop_unused_kernel_images "$KERNEL_DIR"
 
   local modules_dest="$KERNEL_DIR/${modules_asset}"
   fetch_asset "${libkrunfw_release}/${modules_asset}" "$modules_dest" "$modules_sha256" "libkrunfw modules" || exit 1
@@ -86,6 +87,13 @@ main() {
   chmod +x "$BIN_DIR/vmnet-helper"
 
   echo "fetch-prebuilt: done — $KERNEL_DIR, $BIN_DIR/vmnet-helper"
+}
+
+# The images tarball (sha256-pinned as a whole) also carries Image-4K, a 4K-page kernel that
+# anylinuxfs boots only for --kernel-page-size 4k or f2fs with 4K blocks. ntfsmac passes neither
+# and never mounts f2fs, so the 28.5 MB image would ship unused.
+drop_unused_kernel_images() {
+  rm -f "$1/Image-4K"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then

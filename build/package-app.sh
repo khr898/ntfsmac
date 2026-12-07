@@ -145,6 +145,8 @@ main() {
   fi
   if [[ -d "$REPO_ROOT/vendor/kernel" ]]; then
     cp "$REPO_ROOT"/vendor/kernel/* "$cli_stage/vendor/kernel/" 2>/dev/null || true
+    # Never ship the unused 4K-page kernel a pre-trim fetch may have left in vendor/kernel.
+    rm -f "$cli_stage/vendor/kernel/Image-4K"
   fi
 
   # P0 trust gate: inspect the exact binaries/tree about to be hashed and bundled. A release
