@@ -11,6 +11,10 @@
 set -u
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
+# Audit F6: as root, refuse to run (or source anything else) from a tree another account can write.
+# shellcheck source=../lib/install-tree-check.sh
+source "$SCRIPT_DIR/../lib/install-tree-check.sh"
+if [[ $EUID -eq 0 ]]; then ntfsmac_assert_tree_not_world_writable "$SCRIPT_DIR" || exit 1; fi
 # shellcheck source=../lib/resolve-vendor-bin.sh
 source "$SCRIPT_DIR/../lib/resolve-vendor-bin.sh"
 # See cli/lib/nfs-mount.sh's identical line for why this isn't a bare "anylinuxfs" PATH lookup.

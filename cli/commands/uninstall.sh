@@ -13,6 +13,12 @@
 # GUI's own Preferences "Uninstall" control uses the already-authorized XPC helper instead).
 set -u
 
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
+# Audit F6: as root, refuse to run (or source anything else) from a tree another account can write.
+# shellcheck source=../lib/install-tree-check.sh
+source "$SCRIPT_DIR/../lib/install-tree-check.sh"
+if [[ $EUID -eq 0 ]]; then ntfsmac_assert_tree_not_world_writable "$SCRIPT_DIR" || exit 1; fi
+
 PREFIX="${NTFSMAC_PREFIX:-/usr/local/ntfsmac}"
 # Must match install.sh's own default/override so a real install's symlink actually gets found.
 PATH_SYMLINK="${NTFSMAC_PATH_SYMLINK:-/usr/local/bin/ntfsmac}"
