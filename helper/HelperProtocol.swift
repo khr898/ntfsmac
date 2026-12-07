@@ -119,6 +119,12 @@ public func computeTreeHash(at directory: URL) -> String? {
 /// regardless of which install path produced it.
 public let installPrefix = "/usr/local/ntfsmac"
 
+/// Where `stageCLI` copies the bundled `cli-src` before hashing and running it (issue #29).
+/// Must sit under root-owned, non-group/other-writable ancestors: `/private/var` and
+/// `/private/var/db` are `root:wheel 0755`. `/tmp` (sticky 1777) fails the root-path check
+/// in `RealCommandRunner`, which is what left first-run setup spinning forever.
+public let helperStagingRoot = "/private/var/db/com.khr898.ntfsmac"
+
 /// Legacy constant kept for API compatibility.
 /// Security review finding: the privileged helper runs as root and must NEVER resolve or execute
 /// binaries from `/opt/homebrew`, because on Apple Silicon macOS, `/opt/homebrew` is owned by the
@@ -145,31 +151,48 @@ public func isSecureRootOwnedExecutable(atPath path: String) -> Bool {
     if ProcessInfo.processInfo.environment["NTFSMAC_SKIP_ROOT_PATH_CHECK"] == "1" {
         return true
     }
+    return insecurePathComponent(atPath: path) == nil
+}
+
+/// The first path (the executable itself, then each ancestor up to `/`) that fails the
+/// `isSecureRootOwnedExecutable` rules, or `nil` when the whole chain is secure. Paths are
+/// symlink-resolved first, so the returned component is the real one. `requiredOwner` is 0 in
+/// production; tests pass their own uid to exercise the mode branch without being root.
+public func insecurePathComponent(atPath path: String, requiredOwner: uid_t = 0) -> String? {
     let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
     let resolvedPath = url.path
 
     var statBuf = stat()
-    guard lstat(resolvedPath, &statBuf) == 0 else { return false }
-    guard (statBuf.st_mode & S_IFMT) == S_IFREG else { return false }
-    guard (statBuf.st_mode & 0o111) != 0 else { return false }
-    guard statBuf.st_uid == 0 else { return false }
-    guard (statBuf.st_mode & 0o022) == 0 else { return false }
+    guard lstat(resolvedPath, &statBuf) == 0,
+          (statBuf.st_mode & S_IFMT) == S_IFREG,
+          (statBuf.st_mode & 0o111) != 0,
+          statBuf.st_uid == requiredOwner,
+          (statBuf.st_mode & 0o022) == 0
+    else { return resolvedPath }
 
     var currentURL = url.deletingLastPathComponent()
     while currentURL.path != "/" {
         var dirStat = stat()
-        guard lstat(currentURL.path, &dirStat) == 0 else { return false }
-        guard (dirStat.st_mode & S_IFMT) == S_IFDIR else { return false }
-        guard dirStat.st_uid == 0 else { return false }
-        guard (dirStat.st_mode & 0o022) == 0 else { return false }
+        guard lstat(currentURL.path, &dirStat) == 0,
+              (dirStat.st_mode & S_IFMT) == S_IFDIR,
+              dirStat.st_uid == requiredOwner,
+              (dirStat.st_mode & 0o022) == 0
+        else { return currentURL.path }
         currentURL = currentURL.deletingLastPathComponent()
     }
 
+    // `/` itself is always root-owned; it must be root even when tests relax `requiredOwner`.
     var rootStat = stat()
-    guard lstat("/", &rootStat) == 0 else { return false }
-    guard rootStat.st_uid == 0, (rootStat.st_mode & 0o022) == 0 else { return false }
+    guard lstat("/", &rootStat) == 0, rootStat.st_uid == 0, (rootStat.st_mode & 0o022) == 0 else { return "/" }
 
-    return true
+    return nil
+}
+
+/// Refusal text for `RealCommandRunner`: names the offending component so a user-owned
+/// `/usr/local` (Intel-era Homebrew migration) or a `/tmp` staging path is diagnosable from the GUI.
+private func refusedExecutionMessage(for executablePath: String) -> String {
+    let offending = insecurePathComponent(atPath: executablePath) ?? executablePath
+    return "helper: refused execution of \(executablePath): \(offending) is not root-owned or is group/world-writable"
 }
 
 /// Recursively sets root:wheel ownership and strips group/other write permissions on a directory tree.
@@ -352,7 +375,7 @@ public struct RealCommandRunner: PrivilegedCommandRunning {
 
     public func run(_ executablePath: String, _ arguments: [String]) -> CommandResult {
         if geteuid() == 0 && !isSecureRootOwnedExecutable(atPath: executablePath) {
-            return CommandResult(output: "helper: refused execution of non-root-owned or group/world-writable binary at \(executablePath)", exitCode: -1)
+            return CommandResult(output: refusedExecutionMessage(for: executablePath), exitCode: -1)
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executablePath)
@@ -392,7 +415,7 @@ public struct RealCommandRunner: PrivilegedCommandRunning {
         timeout: TimeInterval
     ) -> CommandResult {
         if geteuid() == 0 && !isSecureRootOwnedExecutable(atPath: executablePath) {
-            return CommandResult(output: "helper: refused execution of non-root-owned or group/world-writable binary at \(executablePath)", exitCode: -1)
+            return CommandResult(output: refusedExecutionMessage(for: executablePath), exitCode: -1)
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executablePath)
@@ -448,7 +471,7 @@ public struct RealCommandRunner: PrivilegedCommandRunning {
 
     public func runPipingStdin(_ input: String, to executablePath: String, _ arguments: [String]) -> CommandResult {
         if geteuid() == 0 && !isSecureRootOwnedExecutable(atPath: executablePath) {
-            return CommandResult(output: "helper: refused execution of non-root-owned or group/world-writable binary at \(executablePath)", exitCode: -1)
+            return CommandResult(output: refusedExecutionMessage(for: executablePath), exitCode: -1)
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executablePath)
@@ -499,6 +522,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
     private let expectedCLITreeHash: String
     private let exitSink: @Sendable () -> Void
     private let fdaCheck: (@Sendable () -> Bool)?
+    private let stagingRoot: String
 
     /// `ntfsmacPrefix`, when passed (tests only), pins the CLI location instead of resolving it
     /// live. Production always passes `nil` so every privileged call below re-runs
@@ -514,13 +538,15 @@ public final class HelperService: NSObject, HelperXPCProtocol {
     /// paying on every call to never go stale. `expectedCLITreeHash` defaults to the
     /// build-time-generated manifest so production always checks against what actually shipped
     /// with this binary; tests inject their own known-good hash instead of depending on a real
-    /// build having run.
+    /// build having run. `stagingRoot` is injectable for tests only (never read from the
+    /// environment); production always uses `helperStagingRoot`.
     public init(
         runner: PrivilegedCommandRunning,
         ntfsmacPrefix: String? = nil,
         expectedCLITreeHash: String = GeneratedCLIManifest.expectedTreeHashHex,
         exitSink: @Sendable @escaping () -> Void = { exit(0) },
-        fdaCheck: (@Sendable () -> Bool)? = nil
+        fdaCheck: (@Sendable () -> Bool)? = nil,
+        stagingRoot: String = helperStagingRoot
     ) {
         self.runner = runner
         if let ntfsmacPrefix {
@@ -531,6 +557,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         self.expectedCLITreeHash = expectedCLITreeHash
         self.exitSink = exitSink
         self.fdaCheck = fdaCheck
+        self.stagingRoot = stagingRoot
     }
 
     private func encode(_ result: CommandResult, reply: (Data?, String?) -> Void) {
@@ -699,20 +726,20 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         let cliSrcDir = resolvedScriptPath.deletingLastPathComponent()
 
         // TOCTOU mitigation: stage cli-src into a secure 0700 root:wheel directory before hashing
-        // and executing, preventing unprivileged users from swapping files mid-flight.
-        let stageID = UUID().uuidString
-        let secureStagingDir = URL(fileURLWithPath: "/tmp/ntfsmac-stage-\(stageID)")
-        do {
-            try FileManager.default.createDirectory(at: secureStagingDir, withIntermediateDirectories: true, attributes: [
-                .posixPermissions: 0o700
-            ])
-            if geteuid() == 0 {
-                _ = chown(secureStagingDir.path, 0, 0)
-                _ = chmod(secureStagingDir.path, 0o700)
-            }
-        } catch {
-            reply(nil, "rejected: failed to create secure staging directory: \(error)")
+        // and executing, preventing unprivileged users from swapping files mid-flight. The parent
+        // is `stagingRoot` (not /tmp, issue #29) so every ancestor passes the runner's root-path check.
+        guard prepareStagingRoot() else {
+            reply(nil, "rejected: staging root \(stagingRoot) is not a secure root-owned directory")
             return
+        }
+        let secureStagingDir = URL(fileURLWithPath: stagingRoot).appendingPathComponent("stage-\(UUID().uuidString)")
+        guard mkdir(secureStagingDir.path, 0o700) == 0 else {
+            reply(nil, "rejected: failed to create secure staging directory: \(String(cString: strerror(errno)))")
+            return
+        }
+        if geteuid() == 0 {
+            _ = chown(secureStagingDir.path, 0, 0)
+            _ = chmod(secureStagingDir.path, 0o700)
         }
         defer {
             try? FileManager.default.removeItem(at: secureStagingDir)
@@ -751,6 +778,29 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             try? expectedCLITreeHash.write(toFile: markerPath, atomically: true, encoding: .utf8)
         }
         encode(result, reply: reply)
+    }
+
+    /// Creates `stagingRoot` (0700, root:wheel when root) if missing, then verifies it is a real
+    /// directory (not a symlink) that isn't group/world-writable and, when running as root, is
+    /// root-owned. Also removes `stage-*` leftovers from a helper that crashed mid-stage — only
+    /// direct children with that prefix, nothing else in the root is touched.
+    private func prepareStagingRoot() -> Bool {
+        if mkdir(stagingRoot, 0o700) == 0, geteuid() == 0 {
+            _ = chown(stagingRoot, 0, 0)
+            _ = chmod(stagingRoot, 0o700)
+        }
+        var st = stat()
+        guard lstat(stagingRoot, &st) == 0,
+              (st.st_mode & S_IFMT) == S_IFDIR,
+              (st.st_mode & 0o022) == 0,
+              geteuid() != 0 || st.st_uid == 0
+        else { return false }
+
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: stagingRoot)) ?? []
+        for name in entries where name.hasPrefix("stage-") {
+            try? FileManager.default.removeItem(atPath: (stagingRoot as NSString).appendingPathComponent(name))
+        }
+        return true
     }
 
     public func version(reply: @escaping (String?) -> Void) {

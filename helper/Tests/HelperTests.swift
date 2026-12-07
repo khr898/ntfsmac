@@ -584,14 +584,18 @@ private func makeStagedInstallScript(content: String = "#!/bin/sh\nexit 0\n") th
     let (scriptPath, treeHash) = try makeStagedInstallScript()
     defer { try? FileManager.default.removeItem(at: scriptPath.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
 
+    let stagingRoot = try makeStagingRoot()
+    defer { try? FileManager.default.removeItem(atPath: stagingRoot) }
+
     let runner = FakeRunner()
-    let service = HelperService(runner: runner, expectedCLITreeHash: treeHash)
+    let service = HelperService(runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot)
     let (data, error) = await awaitReply { reply in
         service.stageCLI(installScriptPath: scriptPath.path, reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
     #expect(runner.calls.count == 1)
+    #expect(runner.calls[0].executablePath.hasPrefix("\(stagingRoot)/stage-"), "must stage under the injected root-owned staging root, never /tmp")
     #expect(runner.calls[0].executablePath.hasSuffix("/cli-src/install.sh"))
     #expect(runner.calls[0].executablePath != scriptPath.path, "must execute from isolated root-owned staging directory to prevent TOCTOU")
     #expect(runner.calls[0].arguments == ["--no-path-link"])
@@ -605,8 +609,11 @@ private func makeStagedInstallScript(content: String = "#!/bin/sh\nexit 0\n") th
     let (scriptPath, _) = try makeStagedInstallScript()
     defer { try? FileManager.default.removeItem(at: scriptPath.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
 
+    let stagingRoot = try makeStagingRoot()
+    defer { try? FileManager.default.removeItem(atPath: stagingRoot) }
+
     let runner = FakeRunner()
-    let service = HelperService(runner: runner, expectedCLITreeHash: "0000000000000000000000000000000000000000000000000000000000000000")
+    let service = HelperService(runner: runner, expectedCLITreeHash: "0000000000000000000000000000000000000000000000000000000000000000", stagingRoot: stagingRoot)
     let (data, error) = await awaitReply { reply in
         service.stageCLI(installScriptPath: scriptPath.path, reply: reply)
     }
@@ -622,14 +629,122 @@ private func makeStagedInstallScript(content: String = "#!/bin/sh\nexit 0\n") th
     let (scriptPath, _) = try makeStagedInstallScript()
     defer { try? FileManager.default.removeItem(at: scriptPath.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
 
+    let stagingRoot = try makeStagingRoot()
+    defer { try? FileManager.default.removeItem(atPath: stagingRoot) }
+
     let runner = FakeRunner()
-    let service = HelperService(runner: runner, expectedCLITreeHash: GeneratedCLIManifest.expectedTreeHashHex)
+    let service = HelperService(runner: runner, expectedCLITreeHash: GeneratedCLIManifest.expectedTreeHashHex, stagingRoot: stagingRoot)
     let (data, error) = await awaitReply { reply in
         service.stageCLI(installScriptPath: scriptPath.path, reply: reply)
     }
     #expect(data == nil)
     #expect(error != nil)
     #expect(runner.calls.isEmpty)
+}
+
+/// A fresh 0700 directory standing in for `helperStagingRoot` (tests run unprivileged, so the
+/// root-ownership half of the staging-root check is skipped exactly as it is in production
+/// when `geteuid() != 0`).
+private func makeStagingRoot() throws -> String {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("StagingRoot-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    return root.path
+}
+
+@Test func stagingRootDefaultIsNotUnderTmp() {
+    // Issue #29: /tmp is sticky world-writable (1777), so the root-path check rightly refused
+    // to execute anything staged beneath it and first-run setup never finished.
+    #expect(helperStagingRoot == "/private/var/db/com.khr898.ntfsmac")
+    #expect(!helperStagingRoot.hasPrefix("/tmp"))
+    #expect(!helperStagingRoot.hasPrefix("/private/tmp"))
+    #expect(!helperStagingRoot.hasPrefix("/var/folders"))
+    #expect(!helperStagingRoot.hasPrefix("/private/var/folders"))
+}
+
+@Test func stageCLIRejectsSymlinkedStagingRoot() async throws {
+    let (scriptPath, treeHash) = try makeStagedInstallScript()
+    defer { try? FileManager.default.removeItem(at: scriptPath.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
+    let realRoot = try makeStagingRoot()
+    defer { try? FileManager.default.removeItem(atPath: realRoot) }
+    let linkRoot = FileManager.default.temporaryDirectory.appendingPathComponent("StagingLink-\(UUID().uuidString)").path
+    try FileManager.default.createSymbolicLink(atPath: linkRoot, withDestinationPath: realRoot)
+    defer { try? FileManager.default.removeItem(atPath: linkRoot) }
+
+    let runner = FakeRunner()
+    let service = HelperService(runner: runner, expectedCLITreeHash: treeHash, stagingRoot: linkRoot)
+    let (data, error) = await awaitReply { reply in
+        service.stageCLI(installScriptPath: scriptPath.path, reply: reply)
+    }
+    #expect(data == nil)
+    #expect(error?.contains("is not a secure root-owned directory") == true)
+    #expect(runner.calls.isEmpty, "a symlinked staging root must never reach the runner")
+}
+
+@Test func stageCLIRejectsGroupOrWorldWritableStagingRoot() async throws {
+    let (scriptPath, treeHash) = try makeStagedInstallScript()
+    defer { try? FileManager.default.removeItem(at: scriptPath.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
+    let stagingRoot = try makeStagingRoot()
+    defer { try? FileManager.default.removeItem(atPath: stagingRoot) }
+    _ = chmod(stagingRoot, 0o777)
+
+    let runner = FakeRunner()
+    let service = HelperService(runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot)
+    let (data, error) = await awaitReply { reply in
+        service.stageCLI(installScriptPath: scriptPath.path, reply: reply)
+    }
+    #expect(data == nil)
+    #expect(error?.contains("is not a secure root-owned directory") == true)
+    #expect(runner.calls.isEmpty)
+}
+
+@Test func stageCLIRemovesStaleStageDirectories() async throws {
+    let (scriptPath, treeHash) = try makeStagedInstallScript()
+    defer { try? FileManager.default.removeItem(at: scriptPath.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
+    let stagingRoot = try makeStagingRoot()
+    defer { try? FileManager.default.removeItem(atPath: stagingRoot) }
+    let stale = URL(fileURLWithPath: stagingRoot).appendingPathComponent("stage-old")
+    try FileManager.default.createDirectory(at: stale.appendingPathComponent("cli-src"), withIntermediateDirectories: true)
+    let keep = URL(fileURLWithPath: stagingRoot).appendingPathComponent("keep.txt")
+    try "keep".write(to: keep, atomically: true, encoding: .utf8)
+
+    let runner = FakeRunner()
+    let service = HelperService(runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot)
+    _ = await awaitReply { reply in
+        service.stageCLI(installScriptPath: scriptPath.path, reply: reply)
+    }
+    #expect(!FileManager.default.fileExists(atPath: stale.path), "leftover stage-* from a crashed run must be cleaned")
+    #expect(FileManager.default.fileExists(atPath: keep.path), "only stage-* entries are ever removed")
+    let leftovers = try FileManager.default.contentsOfDirectory(atPath: stagingRoot).filter { $0.hasPrefix("stage-") }
+    #expect(leftovers.isEmpty, "this run's own stage dir is removed when stageCLI returns")
+}
+
+@Test func insecurePathComponentNamesWorldWritableAncestor() throws {
+    // Runs unprivileged, so the owner requirement is the test process's own uid; the mode
+    // (group/world-writable) branch is what's under test. Production passes uid 0.
+    let base = try makeStagingRoot()
+    defer { try? FileManager.default.removeItem(atPath: base) }
+    let a = URL(fileURLWithPath: base).appendingPathComponent("a")
+    let b = a.appendingPathComponent("b")
+    try FileManager.default.createDirectory(at: b, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+    _ = chmod(a.path, 0o777)
+    let script = b.appendingPathComponent("script")
+    try "#!/bin/sh\n".write(to: script, atomically: true, encoding: .utf8)
+    _ = chmod(script.path, 0o755)
+
+    let offending = insecurePathComponent(atPath: script.path, requiredOwner: getuid())
+    #expect(offending == a.resolvingSymlinksInPath().path)
+
+    _ = chmod(a.path, 0o755)
+    _ = chmod(script.path, 0o777)
+    #expect(insecurePathComponent(atPath: script.path, requiredOwner: getuid()) == script.resolvingSymlinksInPath().path)
+}
+
+@Test func insecurePathComponentAgreesWithIsSecureRootOwnedExecutable() {
+    // A user-owned temp file is never secure for root; both views of the check must agree.
+    let path = FileManager.default.temporaryDirectory.path
+    #expect(insecurePathComponent(atPath: path) != nil)
+    #expect(isSecureRootOwnedExecutable(atPath: path) == false)
 }
 
 // MARK: - computeTreeHash
