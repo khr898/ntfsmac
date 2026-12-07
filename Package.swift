@@ -66,7 +66,7 @@ let package = Package(
             sources: [
                 "Helper/HelperClient.swift", "Helper/OperationAuthorizer.swift", "Status/StatusIcon.swift", "State/AppState.swift",
                 "State/SingleInstanceGuard.swift", "State/PopoverNavigation.swift",
-                "Drives/DriveScanner.swift", "Views/DriveRow.swift", "Actions/MountSnapshot.swift",
+                "Drives/DriveScanner.swift", "Drives/DiskEventMonitor.swift", "Views/DriveRow.swift", "Actions/MountSnapshot.swift",
                 "Actions/MountController.swift",
                 "Drives/ThroughputMonitor.swift", "Views/SpeedBar.swift",
                 "Actions/RemountController.swift", "Views/DirtyBanner.swift",

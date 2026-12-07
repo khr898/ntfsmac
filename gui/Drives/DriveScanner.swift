@@ -155,7 +155,9 @@ public final class DriveScanner: ObservableObject {
     @Published public private(set) var lastError: String?
     @Published public private(set) var isInitializingRuntime: Bool = false
     @Published public var isPopoverVisible: Bool = false
-    @Published public var hasActiveMounts: Bool = false
+    /// Devices ntfsmac currently has mounted. When every listed drive is in here and no disk
+    /// event arrived, the visible-popover safety-net timer skips its scan (T15).
+    @Published public var mountedDeviceIDs: Set<String> = []
 
     // An explicit runner is the deterministic test/demo seam and remains actor-bound because the
     // shared protocol is intentionally not Sendable. Production leaves this nil and creates the
@@ -170,6 +172,16 @@ public final class DriveScanner: ObservableObject {
     private var pollTask: Task<Void, Never>?
     private var inFlightRefreshTask: Task<Void, Never>?
     private var setupTask: Task<Void, Never>?
+    private let diskEvents: (any DiskEventMonitoring)?
+    private let debounceInterval: Duration
+    private var diskEventsStarted = false
+    private var debounceTask: Task<Void, Never>?
+    /// True between `stopPolling()` and `startPolling()` (a mount/unlock is running). anylinuxfs
+    /// holds a single-instance lock, so disk events must not start a `list` then.
+    private var scanningSuspended = false
+    private var diskEventSinceLastScan = false
+    /// A debounced event scan is scheduled; the timer leaves the work to it.
+    private var debouncedScanPending = false
 
     public init(
         runner: (any PrivilegedCommandRunning)? = nil,
@@ -178,9 +190,13 @@ public final class DriveScanner: ObservableObject {
         scanTimeout: TimeInterval = 10,
         firstRunTimeout: TimeInterval? = nil,
         cacheStateProvider: (@MainActor () -> AlpineRuntimeCacheState)? = nil,
-        cachePreserver: (@MainActor () -> Bool)? = nil
+        cachePreserver: (@MainActor () -> Bool)? = nil,
+        diskEvents: (any DiskEventMonitoring)? = nil,
+        debounceInterval: Duration = .milliseconds(1500)
     ) {
         self.runner = runner
+        self.diskEvents = diskEvents
+        self.debounceInterval = debounceInterval
         self.helper = helper
         self.anylinuxfsPath = anylinuxfsPath
         self.scanTimeout = scanTimeout
@@ -199,6 +215,8 @@ public final class DriveScanner: ObservableObject {
         pollTask?.cancel()
         inFlightRefreshTask?.cancel()
         setupTask?.cancel()
+        debounceTask?.cancel()
+        diskEvents?.stop()
     }
 
     public func checkCacheState() -> AlpineRuntimeCacheState {
@@ -264,6 +282,7 @@ public final class DriveScanner: ObservableObject {
     }
 
     public func refresh() async {
+        diskEventSinceLastScan = false
         if let setupTask {
             await awaitTaskWithCallerCancellation(setupTask)
             return
@@ -433,19 +452,59 @@ public final class DriveScanner: ObservableObject {
         return preservedAny
     }
 
-    /// Adaptive polling: 5s when popover is open or drives are active; adapts to 60s when idle/closed.
-    public func startPolling(interval: Duration = .seconds(5), idleInterval: Duration = .seconds(60)) {
+    /// Scans once now, then (T15):
+    /// - on DiskArbitration appeared/disappeared events, debounced, which is the only time the list
+    ///   can change;
+    /// - while the popover is visible, every `interval` as a safety net, skipped while every listed
+    ///   drive is already mounted and no disk event arrived;
+    /// - while the popover is hidden, never on a timer, even with drives mounted. Mounted-state
+    ///   truth comes from `MountController`'s snapshot, not from `list`.
+    public func startPolling(interval: Duration = .seconds(15)) {
+        scanningSuspended = false
+        startDiskEventsIfNeeded()
         pollTask?.cancel()
         pollTask = Task { [weak self] in
+            var isFirstPass = true
             while !Task.isCancelled {
                 guard let self else { break }
-                if !self.isInitializingRuntime && self.setupTask == nil {
+                if !self.isInitializingRuntime && self.setupTask == nil
+                    && (isFirstPass || self.timerScanNeeded) {
                     await self.refresh()
                 }
-                guard !Task.isCancelled else { break }
-                let currentInterval = (self.isPopoverVisible || self.hasActiveMounts) ? interval : idleInterval
-                try? await Task.sleep(for: currentInterval)
+                isFirstPass = false
+                guard !Task.isCancelled, self.isPopoverVisible else { break }
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled, self.isPopoverVisible else { break }
             }
+        }
+    }
+
+    private var timerScanNeeded: Bool {
+        if debouncedScanPending { return false }
+        if diskEventSinceLastScan || drives.isEmpty { return true }
+        return !drives.allSatisfy { mountedDeviceIDs.contains($0.identifier) }
+    }
+
+    private func startDiskEventsIfNeeded() {
+        guard !diskEventsStarted, let diskEvents else { return }
+        diskEventsStarted = true
+        diskEvents.start { [weak self] in
+            Task { @MainActor [weak self] in self?.handleDiskEvent() }
+        }
+    }
+
+    /// Debounced: a plug-in fires one event per partition, so a burst collapses into one scan.
+    private func handleDiskEvent() {
+        diskEventSinceLastScan = true
+        guard !scanningSuspended else { return }
+        debounceTask?.cancel()
+        debouncedScanPending = true
+        debounceTask = Task { [weak self, debounceInterval] in
+            try? await Task.sleep(for: debounceInterval)
+            guard !Task.isCancelled, let self else { return }
+            self.debouncedScanPending = false
+            guard !self.scanningSuspended, !self.isInitializingRuntime, self.setupTask == nil else { return }
+            await self.refresh()
         }
     }
 
@@ -457,9 +516,14 @@ public final class DriveScanner: ObservableObject {
         }
     }
 
+    /// Suspends every scan (timer and disk events) until `startPolling()`; used around mounts.
     public func stopPolling() {
+        scanningSuspended = true
         pollTask?.cancel()
         pollTask = nil
+        debounceTask?.cancel()
+        debounceTask = nil
+        debouncedScanPending = false
     }
 
     private nonisolated static func runBothOffMain(

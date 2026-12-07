@@ -172,11 +172,32 @@ public final class MountController: ObservableObject {
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.reconcile(knownDrives: knownDrives())
-                let hasActive = !self.mountedDrives.isEmpty || self.hasInFlightOperations
-                let currentInterval = (self.isPopoverVisible || hasActive) ? interval : idleInterval
+                let currentInterval = Self.reconcileInterval(
+                    popoverVisible: self.isPopoverVisible,
+                    hasMounts: !self.mountedDrives.isEmpty,
+                    inFlight: self.hasInFlightOperations,
+                    active: interval,
+                    idle: idleInterval
+                )
                 try? await Task.sleep(for: currentInterval)
             }
         }
+    }
+
+    /// How long to wait before the next reconcile (T15). Each reconcile runs `anylinuxfs status`
+    /// and `mount -t nfs`. Visible popover or an operation in flight: `active`. Hidden with drives
+    /// mounted: 30 s, enough to notice an external unmount or unplug for the menu-bar icon
+    /// without a process every 5 s. Hidden and idle: `idle`.
+    nonisolated static func reconcileInterval(
+        popoverVisible: Bool,
+        hasMounts: Bool,
+        inFlight: Bool,
+        active: Duration = .seconds(5),
+        idle: Duration = .seconds(60)
+    ) -> Duration {
+        if popoverVisible || inFlight { return active }
+        if hasMounts { return max(active, .seconds(30)) }
+        return idle
     }
 
     public func setPopoverVisible(_ visible: Bool) {

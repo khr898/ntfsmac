@@ -175,14 +175,14 @@ public struct PopoverContentView: View {
             .onAppear {
                 driveScanner.setPopoverVisible(true)
                 mountController.setPopoverVisible(true)
-                driveScanner.hasActiveMounts = !mountController.mountedDrives.isEmpty
+                driveScanner.mountedDeviceIDs = mountController.mountedDriveIDs
             }
             .onDisappear {
                 driveScanner.setPopoverVisible(false)
                 mountController.setPopoverVisible(false)
             }
-            .onChange(of: mountController.mountedDrives.isEmpty) { isEmpty in
-                driveScanner.hasActiveMounts = !isEmpty
+            .onChange(of: mountController.mountedDriveIDs) { ids in
+                driveScanner.mountedDeviceIDs = ids
             }
             .onChange(of: remountController.isRemounting) { remounting in
                 // A remount starts a new session; re-measure instead of showing the old one.

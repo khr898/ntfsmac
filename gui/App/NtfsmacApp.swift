@@ -62,7 +62,7 @@ struct NtfsmacApp: App {
             _remountController = StateObject(wrappedValue: DemoScaffold.remountController(appState: appState))
             _throughputMonitor = StateObject(wrappedValue: DemoScaffold.throughputMonitor())
         } else {
-            _driveScanner = StateObject(wrappedValue: DriveScanner(helper: helperClient))
+            _driveScanner = StateObject(wrappedValue: DriveScanner(helper: helperClient, diskEvents: DiskArbitrationEventMonitor()))
             _mountController = StateObject(wrappedValue: MountController(appState: appState))
             _remountController = StateObject(wrappedValue: RemountController(appState: appState))
             _throughputMonitor = StateObject(wrappedValue: ThroughputMonitor())
