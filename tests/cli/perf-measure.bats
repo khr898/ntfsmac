@@ -44,13 +44,13 @@ assert_valid_json() {
 @test "perf-measure: rejects a device name that fails the ntfsmac regex" {
   run bash "$SCRIPT" --disk "disk4s2; rm -rf /" --scenario a
   [ "$status" -eq 2 ]
-  [[ "$output" == *"invalid --disk"* ]]
+  [[ "$output" == *"invalid --disk"* ]] || false
 }
 
 @test "perf-measure: rejects a scenario with path characters" {
   run bash "$SCRIPT" --disk disk4s2 --scenario "../x"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"invalid --scenario"* ]]
+  [[ "$output" == *"invalid --scenario"* ]] || false
 }
 
 @test "perf-measure: rejects durations outside 1-3600" {
@@ -65,13 +65,13 @@ assert_valid_json() {
 @test "perf-measure: requires --disk and --scenario" {
   run bash "$SCRIPT" --scenario a
   [ "$status" -eq 2 ]
-  [[ "$output" == *"required"* ]]
+  [[ "$output" == *"required"* ]] || false
 }
 
 @test "perf-measure: refuses a device that is not an ntfsmac NFS mount" {
   run bash "$SCRIPT" --disk disk9s1 --scenario a --duration 1
   [ "$status" -eq 2 ]
-  [[ "$output" == *"not mounted by ntfsmac"* ]]
+  [[ "$output" == *"not mounted by ntfsmac"* ]] || false
 }
 
 @test "perf-measure: mount detection ignores look-alike hosts and non-NFS lines" {
@@ -95,7 +95,7 @@ assert_valid_json() {
   export NTFSMAC_PERF_DF_OUTPUT=$'Filesystem 1024-blocks Used Available Capacity Mounted on\nx 100 1 3145727 1% /Volumes/My Drive'
   run bash "$SCRIPT" --disk disk4s2 --scenario a --duration 1 --throughput --out "$STUB_DIR/runs.jsonl"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"3 GiB free"* ]]
+  [[ "$output" == *"3 GiB free"* ]] || false
   [ ! -e "$STUB_DIR/runs.jsonl" ]
 }
 
@@ -104,10 +104,10 @@ assert_valid_json() {
   run perf_ps_snapshot
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq 4 ]
-  [[ "$output" == *"101 51200 3.0 anylinuxfs"* ]]
-  [[ "$output" == *"104 2048 0.0 com.khr898.ntfsmac.helper"* ]]
-  [[ "$output" != *"Some App"* ]]
-  [[ "$output" != *"lookalike"* ]]
+  [[ "$output" == *"101 51200 3.0 anylinuxfs"* ]] || false
+  [[ "$output" == *"104 2048 0.0 com.khr898.ntfsmac.helper"* ]] || false
+  [[ "$output" != *"Some App"* ]] || false
+  [[ "$output" != *"lookalike"* ]] || false
 }
 
 @test "perf-measure: aggregation sums same-named processes per sample and counts distinct pids" {
@@ -164,11 +164,11 @@ TOML
   [ "$(wc -l < "$STUB_DIR/runs.jsonl" | tr -d ' ')" -eq 1 ]
   line="$(cat "$STUB_DIR/runs.jsonl")"
   assert_valid_json "$line"
-  [[ "$line" == *'"scenario":"b_gui_hidden"'* ]]
-  [[ "$line" == *'"anylinuxfs":{"max_rss_kib":51200'* ]]
-  [[ "$line" != *"My Drive"* ]]
-  [[ "$line" != *"/Volumes"* ]]
-  [[ "$output" == *"anylinuxfs"* ]]
+  [[ "$line" == *'"scenario":"b_gui_hidden"'* ]] || false
+  [[ "$line" == *'"anylinuxfs":{"max_rss_kib":51200'* ]] || false
+  [[ "$line" != *"My Drive"* ]] || false
+  [[ "$line" != *"/Volumes"* ]] || false
+  [[ "$output" == *"anylinuxfs"* ]] || false
 }
 
 @test "perf-measure: --remount times unmount then mount through ntfsmac" {
@@ -183,8 +183,8 @@ STUB
   [ "$(cat "$STUB_DIR/ntfsmac.calls")" = $'unmount disk4s2\nmount disk4s2' ]
   line="$(cat "$STUB_DIR/runs.jsonl")"
   assert_valid_json "$line"
-  [[ "$line" == *'"unmount_ms":'* ]]
-  [[ "$line" == *'"mount_ms":'* ]]
+  [[ "$line" == *'"unmount_ms":'* ]] || false
+  [[ "$line" == *'"mount_ms":'* ]] || false
 }
 
 @test "perf-measure: throughput workloads stay inside a temp folder and clean it up" {
@@ -195,10 +195,10 @@ STUB
   export NTFSMAC_PERF_SEQ_MIB=1 NTFSMAC_PERF_SMALL_COUNT=5 NTFSMAC_PERF_PURGE_CMD=true
   run perf_run_throughput "$vol"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"seq_write_mib_s "* ]]
-  [[ "$output" == *"seq_read_mib_s "* ]]
-  [[ "$output" == *"small_write_files_s "* ]]
-  [[ "$output" == *"small_read_files_s "* ]]
-  [[ "$output" == *"small_delete_ms "* ]]
+  [[ "$output" == *"seq_write_mib_s "* ]] || false
+  [[ "$output" == *"seq_read_mib_s "* ]] || false
+  [[ "$output" == *"small_write_files_s "* ]] || false
+  [[ "$output" == *"small_read_files_s "* ]] || false
+  [[ "$output" == *"small_delete_ms "* ]] || false
   [ "$(ls -A "$vol")" = "user-file" ]
 }
