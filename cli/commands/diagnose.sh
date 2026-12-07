@@ -83,6 +83,8 @@ resolve_bin() {
 # exactly: nfs-mount.sh/unmount.sh use NTFSMAC_ANYLINUXFS_BIN when set, else the resolver.
 # shellcheck source=../lib/resolve-vendor-bin.sh
 source "$SCRIPT_DIR/../lib/resolve-vendor-bin.sh"
+# shellcheck source=../lib/vm-sizing.sh
+source "$SCRIPT_DIR/../lib/vm-sizing.sh"
 check_root_resolution() {
   if [[ -n "${NTFSMAC_ANYLINUXFS_BIN:-}" ]] \
      || NTFSMAC_EFFECTIVE_UID=0 NTFSMAC_ALLOW_UNSAFE_PATH=0 resolve_vendor_bin anylinuxfs >/dev/null; then
@@ -857,6 +859,7 @@ main() {
     echo "diagnose: Alpine approved runtime: $ALPINE_RUNTIME_TAG ($ALPINE_RUNTIME_DIGEST)"
     echo "diagnose: Alpine runtime state: $ALPINE_RUNTIME_STATE"
     echo "diagnose: Alpine installed: $ALPINE_INSTALLED_VERSION ($ALPINE_INSTALLED_CACHE cache)"
+    echo "diagnose: VM size: $(vm_sizing_describe "${NTFSMAC_RUNTIME_HOME_OVERRIDE-${HOME:-}}")"
     echo "diagnose: ntfs-3g installed: $NTFS_3G_VERSION"
     echo "diagnose: nfs-utils installed: $NFS_UTILS_VERSION"
     echo "diagnose: vmnet bridge: $bridge"

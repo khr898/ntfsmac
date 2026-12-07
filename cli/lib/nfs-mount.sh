@@ -21,6 +21,8 @@ NFS_MOUNT_LIB_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd
 source "$NFS_MOUNT_LIB_DIR/run-with-progress.sh"
 # shellcheck source=resolve-vendor-bin.sh
 source "$NFS_MOUNT_LIB_DIR/resolve-vendor-bin.sh"
+# shellcheck source=vm-sizing.sh
+source "$NFS_MOUNT_LIB_DIR/vm-sizing.sh"
 
 load_runtime_alpine_contract() {
   local lock_lib=""
@@ -91,6 +93,8 @@ run_anylinuxfs_mount() {
   local runtime_home
   runtime_home="$(runtime_alpine_resolve_home)"
   runtime_alpine_prepare_cache "$runtime_home" || return 1
+  # ntfsmac's default VM size (T17); never overrides a user's own [krun] values, never blocks.
+  vm_sizing_apply "$runtime_home" "$ANYLINUXFS_BIN" || true
 
   # Auto-eject: if macOS already auto-mounted this partition with its own (read-only) NTFS
   # driver, the raw block device is held and anylinuxfs/ntfs-3g can't probe it ("Insufficient
