@@ -134,13 +134,20 @@ PYEOF
 patch_init_rootfs_runtime_alpine() {
   local init_rootfs_dir="$1"
   guest_profile_verify "$_PATCH_RUNTIME_REPO_ROOT" || return 1
-  python3 - "$init_rootfs_dir/main.go" "$ALPINE_RUNTIME_REF" <<'PYEOF'
+  python3 - "$init_rootfs_dir/main.go" "$ALPINE_RUNTIME_REF" "$_PATCH_RUNTIME_REPO_ROOT/build/lib/guest-prune.sh" <<'PYEOF'
 from pathlib import Path
 import sys
 
 path = Path(sys.argv[1])
 ref = sys.argv[2]
 text = path.read_text()
+
+# The guest prune is appended to the Go raw-string vm-setup.sh template: it must not close the raw
+# string, and fmt.Sprintf must see its percent signs as literals.
+prune = Path(sys.argv[3]).read_text()
+if "`" in prune:
+    raise SystemExit("init-rootfs: HARD-STOP — guest-prune.sh contains a backtick and cannot be embedded")
+prune = prune.replace("%", "%%").rstrip("\n")
 
 markers = [
     ("// reference when no explicit base_dir is configured. Both the image name and\n// tag are included to avoid collisions (e.g. alpine:latest vs alpine:edge).\n",
@@ -225,7 +232,20 @@ apk --update --no-cache add %s''',
         '''mkdir /.config /.cache
 `, setupScript, packagesStr)''',
         '''mkdir /.config /.cache
-`, proxyExport, setupScript, packagesStr)''',
+NTFSMAC_GUEST_PRUNE=%s
+''' + prune + '''
+ntfsmac_prune
+`, proxyExport, setupScript, packagesStr, ntfsmacGuestPrune)''',
+    ),
+    (
+        '''\tproxyExport := ""
+''',
+        '''\tproxyExport := ""
+\tntfsmacGuestPrune := "0"
+\tif len(customPackages) == 0 && strings.TrimSpace(setupScript) == "" {
+\t\tntfsmacGuestPrune = "1"
+\t}
+''',
     ),
     (
         '''func initRootfs(cfg *Config, nameserver string, setupScript string) error {

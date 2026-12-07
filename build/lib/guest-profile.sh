@@ -8,6 +8,7 @@
 GUEST_PROFILE_FILES=(
   build/alpine-packages.trimmed.txt
   build/lib/patch-runtime-alpine.sh
+  build/lib/guest-prune.sh
 )
 
 # Prints the 12-hex-digit profile hash for the checkout at $1.
