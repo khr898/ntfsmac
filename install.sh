@@ -29,6 +29,53 @@ refuse_non_arm64() {
   fi
 }
 
+# insecure_prefix_component <path> [required_uid=0] [stop_at] — prints the first component of
+# <path> (itself if it exists, then each ancestor up to /) that is a symlink, not a directory, not
+# owned by required_uid, or group/other-writable; returns 1. Prints nothing and returns 0 when the
+# chain is clean. Missing components are skipped (the prefix may not exist yet). `stop_at` (tests
+# only) ends the walk before that directory. Mirrors the helper's `insecurePathComponent` (audit F7).
+insecure_prefix_component() {
+  local p="$1" required_uid="${2:-0}" stop_at="${3:-}" owner mode
+  while :; do
+    [[ -n "$stop_at" && "$p" == "$stop_at" ]] && break
+    if [[ -L "$p" ]]; then
+      printf '%s\n' "$p"
+      return 1
+    fi
+    if [[ -e "$p" ]]; then
+      if [[ ! -d "$p" ]] || ! read -r owner mode < <(/usr/bin/stat -f '%u %Lp' "$p"); then
+        printf '%s\n' "$p"
+        return 1
+      fi
+      if [[ "$owner" != "$required_uid" ]] || (( (8#$mode & 8#022) != 0 )); then
+        printf '%s\n' "$p"
+        return 1
+      fi
+    fi
+    [[ "$p" == "/" ]] && break
+    p="$(dirname -- "$p")"
+  done
+  return 0
+}
+
+# refuse_insecure_prefix — as root with the default prefix, every existing component of $PREFIX
+# must be root-owned, not group/other-writable and not a symlink. Otherwise a user who can write
+# /usr/local (Intel-era Homebrew) could pre-seed or later swap the tree root executes (audit F7).
+# An explicit NTFSMAC_PREFIX is a developer/test choice and is not checked. Never fixes ownership
+# itself — it prints the command instead.
+refuse_insecure_prefix() {
+  [[ -n "${NTFSMAC_PREFIX:-}" ]] && return 0
+  install_is_root || return 0
+  local offending
+  if ! offending="$(insecure_prefix_component "$PREFIX" 0)"; then
+    echo "install.sh: HARD-STOP — $offending is not a root-owned, non-writable real directory, so files" >&2
+    echo "  under $PREFIX could be replaced by a non-root user before root runs them." >&2
+    echo "  Fix it, then re-run: sudo chown root:wheel '$offending' && sudo chmod go-w '$offending'" >&2
+    echo "  (if it is a symlink, replace it with a real root-owned directory)" >&2
+    return 1
+  fi
+}
+
 verify_signature() {
   local bin="$1"
   if ! codesign -v "$bin" >/dev/null 2>&1; then
@@ -417,6 +464,7 @@ main() {
   fi
 
   refuse_non_arm64 || exit 1
+  refuse_insecure_prefix || exit 1
   install_binaries || exit 1
   install_cli || exit 1
 
