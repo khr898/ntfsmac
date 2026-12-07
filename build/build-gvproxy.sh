@@ -9,6 +9,8 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." &>/dev/null && pwd)"
 # shellcheck source=lib/lock.sh
 source "$SCRIPT_DIR/lib/lock.sh"
+# shellcheck source=lib/dependency-pins.sh
+source "$SCRIPT_DIR/lib/dependency-pins.sh"
 
 CACHE_DIR="${NTFSMAC_GVPROXY_CACHE_DIR:-$REPO_ROOT/build/.cache/gvisor-tap-vsock}"
 BIN_DIR="${NTFSMAC_VENDOR_BIN_DIR:-$REPO_ROOT/vendor/bin}"
@@ -61,6 +63,7 @@ main() {
     exit 1
   fi
 
+  use_locked_go_toolchain || exit 1
   echo "build-gvproxy: building gvproxy @ $commit"
   (cd "$CACHE_DIR" && go build -o "$BIN_DIR/gvproxy" ./cmd/gvproxy)
   chmod +x "$BIN_DIR/gvproxy"

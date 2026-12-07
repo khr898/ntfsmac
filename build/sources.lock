@@ -13,8 +13,20 @@ VMPROXY_VERSION=0.18.0
 # libkrun (Cargo dependency of anylinuxfs + vmrunner-sys), branch stable-1.19.x.
 # Per PLAN.md §1/CLAUDE.md: exact commit comes from Cargo.lock, not hand-edited here.
 LIBKRUN_BRANCH=stable-1.19.x
-LIBKRUN_VERSION=1.19.3
+# 1.19.8, not upstream anylinuxfs's 1.19.3: 1.19.7 fixes guest-controlled virtio-balloon free-page
+# reports reaching madvise() outside guest memory (T13 finding D1). Applied by CARGO_SECURITY_PINS.
+LIBKRUN_VERSION=1.19.8
 LIBKRUN_COMMIT=SEE_CARGO_LOCK
+
+# Security pins applied to the build-cache copies of anylinuxfs, vmproxy and vmrunner-sys with
+# `cargo update -p <crate> --precise <version>` (build/lib/dependency-pins.sh). The submodule's
+# Cargo.lock files stay untouched; each pin applies only where the crate is in the lockfile, and the
+# build fails if the result isn't exactly that version. Drop a pin once upstream's lockfile reaches it.
+# libkrun: D1 above. serde_json (RUSTSEC-2026-0649/0650), url (-0592), crossbeam-epoch (-0204),
+# zstd -> zstd-safe 7.4.x (-0391/-0398/-0403 + unsound), tokio (-0386 unsound), anyhow (-0190 unsound),
+# lru (-0253 unsound), pin-project-lite (0.2.17 yanked). Not pinnable yet: quick-xml >=0.41 (plist 1.x
+# requires <0.40; parses only local trusted plists).
+CARGO_SECURITY_PINS=libkrun@1.19.8 serde_json@1.0.157 url@2.5.9 crossbeam-epoch@0.9.20 zstd@0.13.4 tokio@1.53.3 anyhow@1.0.103 lru@0.18.2 pin-project-lite@0.2.19
 
 # libkrunfw — nohajc's fork release (NOT containers/libkrunfw upstream).
 # https://github.com/nohajc/libkrunfw/releases/tag/v6.12.62-rev1
@@ -38,6 +50,20 @@ VMNET_HELPER_SHA256=0f123c29565e36278aca57e13917d3a7db098e8c1552389f9332331c9dfc
 # not a drift bug). https://github.com/containers/gvisor-tap-vsock, tag v0.8.9.
 GVPROXY_VERSION=v0.8.9
 GVPROXY_COMMIT=9cfc86f66679ef0feed0f20ba1df558fe2bef5c6
+
+# Go toolchain for every Go build (gvproxy, init-rootfs) and CI — exact release, exported as
+# GOTOOLCHAIN by build/lib/dependency-pins.sh. Without it local builds fell back to each go.mod's
+# minimum (go1.25.0 / go1.25.7) and inherited their stdlib CVEs (T13 finding D2).
+GO_TOOLCHAIN=go1.27.4
+
+# Security pins applied to the build-cache copy of init-rootfs with `go get` (dependency-pins.sh);
+# the submodule's go.mod is untouched and the build fails unless each module resolves to its pin.
+# From govulncheck -mode=binary on a go1.27.4 build: docker/distribution (GO-2026-6778, manifest
+# digest check), klauspost/compress (GO-2026-6865), moby/sys/user (GO-2026-6686), x/net HTTP/2
+# (x9), x/text (x2), grpc (x4). x/crypto stays at v0.58.0: newer pseudo-versions drop the
+# x/crypto/openpgp package that ocicrypt imports under upstream's `containers_image_openpgp` build tag
+# (GO-2026-5932, "openpgp unmaintained", remains until upstream changes that tag).
+GO_SECURITY_PINS=github.com/docker/distribution@v2.8.4-0.20260923142519-db037680f2ac+incompatible github.com/klauspost/compress@v1.20.2 github.com/moby/sys/user@v0.4.1 golang.org/x/crypto@v0.58.0 golang.org/x/net@v0.62.0 golang.org/x/text@v0.43.0 google.golang.org/grpc@v1.83.2
 
 # Alpine rootfs base (pulled by init-rootfs via umoci) — Docker Hub library/alpine.
 # Pinned to a specific patch tag + digest, never :latest (L9/HARD-STOP).

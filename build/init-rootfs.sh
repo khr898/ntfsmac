@@ -26,6 +26,8 @@ REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." &>/dev/null && pwd)"
 export SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)}"
 # shellcheck source=lib/lock.sh
 source "$SCRIPT_DIR/lib/lock.sh"
+# shellcheck source=lib/dependency-pins.sh
+source "$SCRIPT_DIR/lib/dependency-pins.sh"
 # shellcheck source=../cli/lib/runtime-alpine.sh
 source "$REPO_ROOT/cli/lib/runtime-alpine.sh"
 # shellcheck source=lib/patch-runtime-alpine.sh
@@ -205,6 +207,15 @@ main() {
   verify_alpine_digest "$tag" "$digest" || exit 1
 
   prepare_build_copy
+  # T13: security pins (sources.lock CARGO_SECURITY_PINS / GO_TOOLCHAIN) on the cache copy.
+  local pins
+  pins="$(cargo_security_pins)" || exit 1
+  # shellcheck disable=SC2086 # one pin per word, by design
+  apply_cargo_security_pins "$CACHE_DIR/vmrunner-sys" $pins || exit 1
+  use_locked_go_toolchain || exit 1
+  pins="$(go_security_pins)" || exit 1
+  # shellcheck disable=SC2086 # one pin per word, by design
+  apply_go_security_pins "$CACHE_DIR/init-rootfs" $pins || exit 1
   build_vmrunner_sys || exit 1
   build_init_rootfs_bin
   vendor_init_rootfs_bin

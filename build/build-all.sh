@@ -19,6 +19,8 @@ REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." &>/dev/null && pwd)"
 export SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)}"
 # shellcheck source=lib/lock.sh
 source "$SCRIPT_DIR/lib/lock.sh"
+# shellcheck source=lib/dependency-pins.sh
+source "$SCRIPT_DIR/lib/dependency-pins.sh"
 # shellcheck source=../cli/lib/runtime-alpine.sh
 source "$REPO_ROOT/cli/lib/runtime-alpine.sh"
 # shellcheck source=lib/patch-runtime-alpine.sh
@@ -60,6 +62,14 @@ prepare_build_copy() {
   runtime_alpine_load || return 1
   patch_anylinuxfs_runtime_alpine "$CACHE_DIR" || return 1
   patch_vmproxy_mount_tmpfs
+
+  # T13: security pins on the cache copies' Cargo.lock (sources.lock CARGO_SECURITY_PINS).
+  local pins crate
+  pins="$(cargo_security_pins)" || return 1
+  for crate in anylinuxfs vmproxy; do
+    # shellcheck disable=SC2086 # one pin per word, by design
+    apply_cargo_security_pins "$CACHE_DIR/$crate" $pins || return 1
+  done
 }
 
 # patch_vmproxy_mount_tmpfs — real bug, reproduced on real hardware (not guessed):

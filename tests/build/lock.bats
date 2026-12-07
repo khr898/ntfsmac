@@ -18,7 +18,7 @@ setup() {
              VMNET_HELPER_VERSION VMNET_HELPER_SHA256 \
              GVPROXY_VERSION GVPROXY_COMMIT \
              ALPINE_TAG ALPINE_DIGEST \
-             UTIL_LINUX_BREW_FORMULA; do
+             UTIL_LINUX_BREW_FORMULA GO_TOOLCHAIN CARGO_SECURITY_PINS GO_SECURITY_PINS; do
     run "$LOCK_SH" get "$key"
     [ "$status" -eq 0 ]
     [ -n "$output" ]
