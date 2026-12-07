@@ -43,5 +43,30 @@ in the report if they aren't.
 
 ## throughput-matrix
 
-See the header of `throughput-matrix.sh`. Only ever run it against a drive you have marked as
-disposable: the `async` (K6) and `ntfs3` (K7) variants can lose data if the drive is unplugged.
+Only ever run it against an NTFS drive you have marked as disposable: the `async` (K6) and
+`ntfs3` (K7) variants can lose data if the drive is unplugged. Variants that ntfsmac doesn't
+expose yet are mounted with `anylinuxfs mount` directly, which skips the PF/route transaction:
+keep any VPN off while it runs. It restores your anylinuxfs vCPU/RAM settings and remounts the
+drive normally at the end.
+
+```bash
+# whole matrix, 3 runs per variant (prints an ETA first)
+sudo tests/live/throughput-matrix.sh --disk disk4s2 --disposable
+# only some knobs (the baseline is always included)
+sudo tests/live/throughput-matrix.sh --disk disk4s2 --disposable --knobs K1,K6 --runs 3
+```
+
+K10 (guest nfsd threads) has no variant: the guest's docker-nfs-server `entrypoint.sh` starts one
+nfsd thread per guest CPU, so it moves with K1.
+
+### K6 (async) unplug safety gate
+
+Before `async` can be recommended for the opt-in Performance profile:
+
+1. Mount the disposable drive with the async variant (`--knobs K6`, or once T19 lands
+   `ntfsmac mount --performance diskXsY`).
+2. Start a large copy onto it (`dd if=/dev/zero of=/Volumes/<vol>/big bs=1m count=4096`).
+3. Unplug the drive mid-copy. The Mac must not panic (`soft` NFS).
+4. Plug it back in. Record whether macOS/ntfs-3g reports it dirty, whether `ntfsfix -n` (in the
+   guest) or Windows `chkdsk` finds damage beyond the partly written file, and what was lost.
+5. Repeat with the baseline (sync) export for comparison.
