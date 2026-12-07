@@ -134,7 +134,7 @@ STUB
   [ "$status" -eq 0 ]
   run "$PREFIX_DIR/bin/ntfsmac" diagnose --json
   [[ "$output" == \{*\} ]]
-  [[ "$output" == *'"diagnostic_schema":5'* ]]
+  [[ "$output" == *'"diagnostic_schema":6'* ]] || false
   [[ "$output" == *"\"ntfsmac_version\":\"$EXPECTED_RELEASE\""* ]]
 }
 

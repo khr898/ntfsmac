@@ -12,12 +12,61 @@ set -u
 RESOLVE_VENDOR_BIN_PREFIX="${NTFSMAC_PREFIX:-/usr/local/ntfsmac}"
 RESOLVE_VENDOR_BIN_HOMEBREW_OPT_PREFIX="/opt/homebrew/opt/ntfsmac"
 
+# Same-tree trust (issue #30). Both installers put this file at
+# <prefix>/libexec/ntfsmac/lib/ and the binaries at <prefix>/{bin,libexec}. Under sudo, root is
+# already executing <prefix>/libexec/ntfsmac/commands/*.sh and sourcing this lib dir, so trusting
+# binaries from that same <prefix> grants nothing new — unlike PATH or a different prefix, which
+# would. `cd -P` resolves symlinks (Homebrew opt/ -> Cellar/). Anywhere else (a repo checkout's
+# cli/lib, a test copy) the layout check fails and SELF stays empty.
+RESOLVE_VENDOR_BIN_LIB_DIR="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
+RESOLVE_VENDOR_BIN_SELF_PREFIX=""
+if [[ "$(basename -- "$RESOLVE_VENDOR_BIN_LIB_DIR")" == "lib" \
+   && "$(basename -- "$(dirname -- "$RESOLVE_VENDOR_BIN_LIB_DIR")")" == "ntfsmac" \
+   && "$(basename -- "$(dirname -- "$(dirname -- "$RESOLVE_VENDOR_BIN_LIB_DIR")")")" == "libexec" ]]; then
+  RESOLVE_VENDOR_BIN_SELF_PREFIX="$(cd -P -- "$RESOLVE_VENDOR_BIN_LIB_DIR/../../.." &>/dev/null && pwd)"
+fi
+# Test seam only: never honoured in a normal (root or not) run.
+if [[ "${NTFSMAC_ALLOW_UNSAFE_PATH:-0}" == "1" && -n "${NTFSMAC_RESOLVER_SELF_PREFIX:-}" ]]; then
+  RESOLVE_VENDOR_BIN_SELF_PREFIX="$NTFSMAC_RESOLVER_SELF_PREFIX"
+fi
+
+# resolve_vendor_bin_prefix_list — the prefixes searched for the current effective uid, one per
+# line, empty entries skipped and duplicates removed (order preserved).
+# Security review finding: when running as root (EUID == 0), only fixed root-owned prefixes plus
+# the self tree are searched — never PATH or the generic homebrew opt prefix.
+resolve_vendor_bin_prefix_list() {
+  local effective_uid="${NTFSMAC_EFFECTIVE_UID:-$EUID}"
+  local candidates
+  if [[ $effective_uid -eq 0 && "${NTFSMAC_ALLOW_UNSAFE_PATH:-0}" != "1" ]]; then
+    candidates=("$RESOLVE_VENDOR_BIN_PREFIX" "$RESOLVE_VENDOR_BIN_SELF_PREFIX")
+  else
+    candidates=("$RESOLVE_VENDOR_BIN_PREFIX" "$RESOLVE_VENDOR_BIN_HOMEBREW_OPT_PREFIX" "$RESOLVE_VENDOR_BIN_SELF_PREFIX")
+  fi
+
+  local seen=$'\n' candidate
+  for candidate in "${candidates[@]}"; do
+    [[ -z "$candidate" ]] && continue
+    [[ "$seen" == *$'\n'"$candidate"$'\n'* ]] && continue
+    seen="$seen$candidate"$'\n'
+    printf '%s\n' "$candidate"
+  done
+}
+
+# resolve_vendor_bin_searched_prefixes — the same list, comma-separated, for error messages.
+resolve_vendor_bin_searched_prefixes() {
+  local out="" prefix
+  while IFS= read -r prefix; do
+    out="${out}${out:+, }$prefix"
+  done < <(resolve_vendor_bin_prefix_list)
+  printf '%s\n' "$out"
+}
+
 # resolve_vendor_bin <name> — prints the resolved path and returns 0, or returns 1 with no
 # output if the binary can't be found anywhere.
-# Security review finding: when running as root (EUID == 0), PATH lookup is skipped and only
-# fixed root-owned paths are checked. macOS sudo preserves the user's PATH by default, so
-# checking PATH when running as root would allow an unprivileged user to execute arbitrary
-# code as root by placing an anylinuxfs binary in their PATH. Tests opt in via NTFSMAC_ALLOW_UNSAFE_PATH=1.
+# Security review finding: when running as root (EUID == 0), PATH lookup is skipped. macOS sudo
+# preserves the user's PATH by default, so checking PATH when running as root would allow an
+# unprivileged user to execute arbitrary code as root by placing an anylinuxfs binary in their
+# PATH. Tests opt in via NTFSMAC_ALLOW_UNSAFE_PATH=1.
 resolve_vendor_bin() {
   local name="$1"
   local effective_uid="${NTFSMAC_EFFECTIVE_UID:-$EUID}"
@@ -32,15 +81,8 @@ resolve_vendor_bin() {
     fi
   fi
 
-  local prefixes
-  if [[ $effective_uid -eq 0 && "${NTFSMAC_ALLOW_UNSAFE_PATH:-0}" != "1" ]]; then
-    prefixes=("$RESOLVE_VENDOR_BIN_PREFIX")
-  else
-    prefixes=("$RESOLVE_VENDOR_BIN_PREFIX" "$RESOLVE_VENDOR_BIN_HOMEBREW_OPT_PREFIX")
-  fi
-
   local prefix sub candidate
-  for prefix in "${prefixes[@]}"; do
+  while IFS= read -r prefix; do
     for sub in bin libexec; do
       candidate="$prefix/$sub/$name"
       if [[ -x "$candidate" ]]; then
@@ -48,6 +90,6 @@ resolve_vendor_bin() {
         return 0
       fi
     done
-  done
+  done < <(resolve_vendor_bin_prefix_list)
   return 1
 }

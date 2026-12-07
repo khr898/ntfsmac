@@ -35,7 +35,7 @@ cmd_unmount() {
   fi
 
   if [[ -z "$ANYLINUXFS_BIN" ]]; then
-    echo "unmount: FATAL — anylinuxfs binary not found at any known install path (try reinstalling: sudo bash install.sh, or 'ntfsmac diagnose')" >&2
+    echo "unmount: FATAL — anylinuxfs binary not found at any known install path (searched: $(resolve_vendor_bin_searched_prefixes)) (try reinstalling: sudo bash install.sh, or 'ntfsmac diagnose')" >&2
     return 1
   fi
 

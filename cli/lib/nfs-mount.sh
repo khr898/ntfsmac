@@ -77,7 +77,7 @@ ANYLINUXFS_BIN="${NTFSMAC_ANYLINUXFS_BIN:-$(resolve_vendor_bin anylinuxfs || tru
 # the uid/gid remap and adding all_squash there would change NTFS behavior.
 run_anylinuxfs_mount() {
   if [[ -z "$ANYLINUXFS_BIN" ]]; then
-    echo "mount: FATAL — anylinuxfs binary not found at any known install path (try reinstalling: sudo bash install.sh, or 'ntfsmac diagnose')" >&2
+    echo "mount: FATAL — anylinuxfs binary not found at any known install path (searched: $(resolve_vendor_bin_searched_prefixes)) (try reinstalling: sudo bash install.sh, or 'ntfsmac diagnose')" >&2
     return 1
   fi
 

@@ -18,7 +18,7 @@ if [[ -r "$VERSION_LIB" ]]; then
 else
   NTFSMAC_VERSION="unknown"
   NTFSMAC_BUILD_VERSION="unknown"
-  NTFSMAC_DIAGNOSTIC_SCHEMA_VERSION="5"
+  NTFSMAC_DIAGNOSTIC_SCHEMA_VERSION="6"
 fi
 # Same two candidates helper/HelperProtocol.swift's resolveNtfsmacPrefix() checks (bash and
 # Swift can't share source — kept in sync deliberately, same pattern as list-drives.sh's own
@@ -75,6 +75,21 @@ resolve_bin() {
     done
   done
   return 1
+}
+
+# check_root_resolution — "ok" if `sudo ntfsmac mount` would find anylinuxfs, else "missing"
+# (issue #30). This script runs unprivileged and resolves via PATH, which root never does, so
+# without this it reported healthy while the real root-mode lookup failed. Mirrors the callers
+# exactly: nfs-mount.sh/unmount.sh use NTFSMAC_ANYLINUXFS_BIN when set, else the resolver.
+# shellcheck source=../lib/resolve-vendor-bin.sh
+source "$SCRIPT_DIR/../lib/resolve-vendor-bin.sh"
+check_root_resolution() {
+  if [[ -n "${NTFSMAC_ANYLINUXFS_BIN:-}" ]] \
+     || NTFSMAC_EFFECTIVE_UID=0 NTFSMAC_ALLOW_UNSAFE_PATH=0 resolve_vendor_bin anylinuxfs >/dev/null; then
+    printf 'ok\n'
+  else
+    printf 'missing\n'
+  fi
 }
 
 # check_vendor_binaries — sets MISSING_BINS / QUARANTINED_BINS globals (plain scalars,
@@ -646,6 +661,7 @@ check_macos_version() {
 
 main() {
   local kernel_pin bridge mounts nfs_parameters mount_count network_helper nfs_transport_contract architecture healthy=1
+  local root_resolution
   local macos_version macos_major macos_supported=1
   local helper_installed=0 helper_status="not_installed" vpn_default_route=0
   local helper_json vpn_json missing_json quarantined_json healthy_json
@@ -661,6 +677,7 @@ main() {
   architecture="$(check_architecture)"
   check_vendor_binaries
   kernel_pin="$(check_kernel_pin)"
+  root_resolution="$(check_root_resolution)"
   bridge="$(check_bridge_up)"
   mounts="$(current_mounts)"
   nfs_parameters="$(current_nfs_parameters)"
@@ -694,6 +711,7 @@ main() {
   [[ "$MISSING_BINS" -gt 0 ]] && healthy=0
   [[ "$QUARANTINED_BINS" -gt 0 ]] && healthy=0
   [[ "$kernel_pin" == "mismatch" || "$kernel_pin" == "missing" ]] && healthy=0
+  [[ "$root_resolution" == "missing" ]] && healthy=0
   [[ "$architecture" != "arm64" ]] && healthy=0
   [[ "$helper_status" == "disabled" ]] && healthy=0
   case "$ALPINE_RUNTIME_STATE" in
@@ -725,11 +743,11 @@ main() {
     [[ "$vpn_default_route" -eq 1 ]] && vpn_json=true || vpn_json=false
     missing_json="$(component_json_array "$MISSING_COMPONENTS")"
     quarantined_json="$(component_json_array "$QUARANTINED_COMPONENTS")"
-    printf '{"diagnostic_schema":%s,"healthy":%s,"ntfsmac_version":"%s","build_version":"%s","macos_version":"%s","architecture":"%s","helper_installed":%s,"helper_status":"%s","missing_binaries":%s,"missing_components":%s,"quarantined_binaries":%s,"quarantined_components":%s,"kernel_pin":"%s","anylinuxfs_version":"%s","anylinuxfs_expected_version":"%s","anylinuxfs_version_status":"%s","anylinuxfs_source_commit":"%s","vmproxy_source_version":"%s","libkrun_version":"%s","libkrunfw_version":"%s","gvproxy_version":"%s","gvproxy_expected_version":"%s","gvproxy_version_status":"%s","gvproxy_source_commit":"%s","vmnet_helper_version":"%s","vmnet_helper_expected_version":"%s","vmnet_helper_version_status":"%s","vmnet_helper_source_commit":"%s","alpine_runtime_tag":"%s","alpine_runtime_digest":"%s","alpine_runtime_state":"%s","alpine_installed_cache":"%s","alpine_installed_version":"%s","ntfs_3g_version":"%s","nfs_utils_version":"%s","bridge":"%s","network_helper":"%s","nfs_transport_contract":"%s","vpn_default_route":%s,"nfs_mount_count":%s,"network_proxy_configured":%s,"network_proxy_source":"%s","network_proxy_url":"%s"}\n' \
+    printf '{"diagnostic_schema":%s,"healthy":%s,"ntfsmac_version":"%s","build_version":"%s","macos_version":"%s","architecture":"%s","helper_installed":%s,"helper_status":"%s","missing_binaries":%s,"missing_components":%s,"quarantined_binaries":%s,"quarantined_components":%s,"kernel_pin":"%s","root_resolution":"%s","anylinuxfs_version":"%s","anylinuxfs_expected_version":"%s","anylinuxfs_version_status":"%s","anylinuxfs_source_commit":"%s","vmproxy_source_version":"%s","libkrun_version":"%s","libkrunfw_version":"%s","gvproxy_version":"%s","gvproxy_expected_version":"%s","gvproxy_version_status":"%s","gvproxy_source_commit":"%s","vmnet_helper_version":"%s","vmnet_helper_expected_version":"%s","vmnet_helper_version_status":"%s","vmnet_helper_source_commit":"%s","alpine_runtime_tag":"%s","alpine_runtime_digest":"%s","alpine_runtime_state":"%s","alpine_installed_cache":"%s","alpine_installed_version":"%s","ntfs_3g_version":"%s","nfs_utils_version":"%s","bridge":"%s","network_helper":"%s","nfs_transport_contract":"%s","vpn_default_route":%s,"nfs_mount_count":%s,"network_proxy_configured":%s,"network_proxy_source":"%s","network_proxy_url":"%s"}\n' \
       "$NTFSMAC_DIAGNOSTIC_SCHEMA_VERSION" "$healthy_json" "$NTFSMAC_VERSION" \
       "$NTFSMAC_BUILD_VERSION" "$macos_version" "$architecture" "$helper_json" "$helper_status" \
       "$MISSING_BINS" "$missing_json" "$QUARANTINED_BINS" "$quarantined_json" \
-      "$kernel_pin" "$anylinuxfs_version" "$ANYLINUXFS_EXPECTED_VERSION" \
+      "$kernel_pin" "$root_resolution" "$anylinuxfs_version" "$ANYLINUXFS_EXPECTED_VERSION" \
       "$anylinuxfs_version_status" "$ANYLINUXFS_SOURCE_COMMIT" "$VMPROXY_SOURCE_VERSION" \
       "$LIBKRUN_VERSION" "$LIBKRUNFW_VERSION" "$gvproxy_version" \
       "$GVPROXY_EXPECTED_VERSION" "$gvproxy_version_status" "$GVPROXY_SOURCE_COMMIT" \
@@ -773,6 +791,8 @@ main() {
     echo "diagnose: quarantined binaries: $QUARANTINED_BINS"
     [[ -n "$QUARANTINED_COMPONENTS" ]] && echo "diagnose:   quarantined components: $QUARANTINED_COMPONENTS"
     echo "diagnose: kernel pin: $kernel_pin"
+    echo "diagnose: root resolution: $root_resolution"
+    [[ "$root_resolution" == "missing" ]] && echo "diagnose:   'sudo ntfsmac mount' can't find anylinuxfs (searched: $(NTFSMAC_EFFECTIVE_UID=0 NTFSMAC_ALLOW_UNSAFE_PATH=0 resolve_vendor_bin_searched_prefixes))"
     echo "diagnose: anylinuxfs: $anylinuxfs_version (expected $ANYLINUXFS_EXPECTED_VERSION, $anylinuxfs_version_status; source $ANYLINUXFS_SOURCE_COMMIT)"
     echo "diagnose: vmproxy source version: $VMPROXY_SOURCE_VERSION"
     echo "diagnose: libkrun: $LIBKRUN_VERSION"

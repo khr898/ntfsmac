@@ -108,7 +108,8 @@ write_guest_versions() {
   run "$SCRIPT" --json
   [ "$status" -eq 0 ]
   [[ "$output" == \{*\} ]]
-  [[ "$output" == *'"diagnostic_schema":5'* ]]
+  [[ "$output" == *'"diagnostic_schema":6'* ]] || false
+  [[ "$output" == *'"root_resolution":"ok"'* ]] || false
   [[ "$output" == *'"healthy":true'* ]]
   [[ "$output" == *'"ntfsmac_version":"1.0"'* ]]
   [[ "$output" == *'"build_version":"1"'* ]]
@@ -525,3 +526,31 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   [ "$status" -ne 0 ]
 }
 
+
+# Issue #30: diagnose runs unprivileged and resolves via PATH, so it reported "healthy" while
+# `sudo ntfsmac mount` couldn't find anylinuxfs. It now also asks the root-mode resolver.
+@test "root resolution: missing when the root-mode resolver can't find anylinuxfs" {
+  unset NTFSMAC_ANYLINUXFS_BIN
+  mkdir -p "$FIXTURE_DIR/empty-prefix"
+  export NTFSMAC_PREFIX="$FIXTURE_DIR/empty-prefix"
+
+  run "$SCRIPT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"root resolution: missing"* ]] || false
+  [[ "$output" == *"overall: degraded"* ]] || false
+
+  run "$SCRIPT" --json
+  [ "$status" -ne 0 ]
+  [[ "$output" == *'"root_resolution":"missing"'* ]] || false
+  [[ "$output" == *'"healthy":false'* ]] || false
+}
+
+@test "root resolution: ok when the configured prefix holds anylinuxfs" {
+  unset NTFSMAC_ANYLINUXFS_BIN
+  mkdir -p "$FIXTURE_DIR/prefix/bin"
+  cp "$FIXTURE_DIR/anylinuxfs" "$FIXTURE_DIR/prefix/bin/anylinuxfs"
+  export NTFSMAC_PREFIX="$FIXTURE_DIR/prefix"
+
+  run "$SCRIPT" --json
+  [[ "$output" == *'"root_resolution":"ok"'* ]] || false
+}
