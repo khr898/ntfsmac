@@ -37,6 +37,18 @@ time isn't SLA-backed, but security reports get priority over feature work.
 - **Privilege boundary:** every mount/unmount/pf/route action must route through the
   SMJobBless XPC helper. A code path that shells out to `sudo` directly from GUI code, or an
   XPC caller-identity check that can be spoofed, is a valid, high-priority report.
+- **Homebrew CLI trust model:** `sudo ntfsmac mount` from the Homebrew tap runs scripts and
+  binaries out of `/opt/homebrew/Cellar/ntfsmac/…`, which belongs to the user who installed
+  Homebrew. That user — or anything running as them — can change what root executes there; this is
+  true of every Homebrew tool you run with `sudo` and isn't treated as a vulnerability. The CLI does
+  refuse to run as root from a tree that *another* account can write (world-writable anywhere in the
+  chain, group-writable outside wheel/admin, or owned by a third user). For a root-owned install,
+  use `install.sh` or the GUI (`/usr/local/ntfsmac`, which `install.sh` refuses to populate unless
+  `/usr/local` and its parents are root-owned and not writable by others). The GUI's privileged
+  helper never runs anything from Homebrew paths.
+- **Files in your home:** root-run install steps never take ownership of or write through paths in
+  your home directory (`~/.anylinuxfs`); the proxy setting is written as you. A `--proxy` value must
+  be a plain `scheme://[user[:pass]@]host[:port]` URL.
 - **Session ownership:** PF anchors, PF enable references, and VPN-bypass routes are per mount.
   Teardown must never flush global PF state, delete a default route, or release another active
   session's resources. Cleanup that cannot be proven stays retryable and non-green.
