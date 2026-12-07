@@ -6,6 +6,8 @@
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$REPO_ROOT/cli/commands/diagnose.sh"
+  EXPECTED_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$REPO_ROOT/gui/Info.plist")"
+  EXPECTED_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$REPO_ROOT/gui/Info.plist")"
   FIXTURE_DIR="$(mktemp -d)"
 
   printf '#!/bin/bash\n[[ "${1:-}" == "--version" ]] && echo "anylinuxfs 0.18.0"\nexit 0\n' > "$FIXTURE_DIR/anylinuxfs"
@@ -73,7 +75,7 @@ write_guest_versions() {
 @test "healthy: all binaries present, kernel pin matches, no quarantine" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"ntfsmac version: 1.0 (1)"* ]] || false
+  [[ "$output" == *"ntfsmac version: $EXPECTED_VERSION ($EXPECTED_BUILD)"* ]] || false
   [[ "$output" == *"architecture: arm64"* ]] || false
   [[ "$output" == *"privileged helper: installed"* ]] || false
   [[ "$output" == *"kernel pin: match"* ]] || false
@@ -110,8 +112,8 @@ write_guest_versions() {
   [[ "$output" == \{*\} ]] || false
   [[ "$output" == *'"diagnostic_schema":5'* ]] || false
   [[ "$output" == *'"healthy":true'* ]] || false
-  [[ "$output" == *'"ntfsmac_version":"1.0"'* ]] || false
-  [[ "$output" == *'"build_version":"1"'* ]] || false
+  [[ "$output" == *"\"ntfsmac_version\":\"$EXPECTED_VERSION\""* ]] || false
+  [[ "$output" == *"\"build_version\":\"$EXPECTED_BUILD\""* ]] || false
   [[ "$output" == *'"macos_version":"14.5"'* ]] || false
   [[ "$output" == *'"architecture":"arm64"'* ]] || false
   [[ "$output" == *'"helper_installed":true'* ]] || false

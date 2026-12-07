@@ -18,7 +18,7 @@ exit 0
 STUB
   cat > "$NTFSMAC_ROUTE_BIN" <<STUB
 #!/bin/bash
-echo "\$@" >> "$ROUTE_LOG"
+printf '%s\n' "\$*" >> "$ROUTE_LOG"
 if [[ "\$1 \$2 \$3" == "-n get 172.27.1.2" ]]; then
   echo 'interface: bridge100'
 elif [[ "\$1 \$2 \$3" == "-n get 172.27.1.6" ]]; then

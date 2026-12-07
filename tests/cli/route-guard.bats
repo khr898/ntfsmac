@@ -100,7 +100,7 @@ STUB
 @test "teardown leaves a replacement route on another interface untouched" {
   cat > "$ROUTE_GUARD_ROUTE_BIN" <<STUB
 #!/bin/bash
-echo "\$@" >> "$ROUTE_LOG"
+printf '%s\n' "\$*" >> "$ROUTE_LOG"
 if [[ "\$1 \$2 \$3" == "-n get 172.27.1.2" ]]; then
   echo 'interface: utun9'
 fi
