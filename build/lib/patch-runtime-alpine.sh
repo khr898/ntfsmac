@@ -282,19 +282,28 @@ apk --update --no-cache add %s''',
 \t}
 \tvmSetupScriptContent := fmt.Sprintf(`#!/bin/sh
 
+NTFSMAC_GUEST_PRUNE=%s
 %s
 %s
+if [ "$NTFSMAC_GUEST_PRUNE" = 1 ]; then
+  # ntfsmac download trim (default packages only): every one is in Alpine main, so skip the
+  # community index; python3 is a hard dependency of nfs-utils that nothing on the mount path
+  # runs, so an empty virtual package satisfies it instead of downloading ~9 MB of python.
+  sed -i '/\\/community$/d' /etc/apk/repositories
+  apk --no-network --no-cache add --virtual python3 >/dev/null 2>&1 || true
+fi
 apk --update --no-cache upgrade || exit 1
-apk --update --no-cache add %s''',
+ntfsmac_add() { apk --update --no-cache add %s; }
+# If apk refuses the virtual python3, drop it and install exactly as upstream does.
+ntfsmac_add || { apk --no-network --no-cache del python3 >/dev/null 2>&1; ntfsmac_add; }''',
     ),
     (
         '''mkdir /.config /.cache
 `, setupScript, packagesStr)''',
         '''mkdir /.config /.cache
-NTFSMAC_GUEST_PRUNE=%s
 ''' + prune + '''
 ntfsmac_prune
-`, proxyExport, setupScript, packagesStr, ntfsmacGuestPrune)''',
+`, ntfsmacGuestPrune, proxyExport, setupScript, packagesStr)''',
     ),
     (
         '''\tproxyExport := ""

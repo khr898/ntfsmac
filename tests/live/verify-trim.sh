@@ -122,6 +122,13 @@ PYEOF
   return "$status"
 }
 
+# True when the apk database records python3 as an empty virtual package (no files, no origin).
+trim_python_is_virtual() {
+  awk 'BEGIN { RS = ""; FS = "\n" }
+       $0 ~ /(^|\n)P:python3(\n|$)/ { found = 1; if ($0 ~ /(^|\n)(o|R):/) real = 1 }
+       END { exit !(found && !real) }' "$1/lib/apk/db/installed" 2>/dev/null
+}
+
 trim_default_rootfs() {
   # shellcheck source=../../build/lib/lock.sh
   source "$TRIM_REPO_ROOT/build/lib/lock.sh" || return 1
@@ -188,6 +195,18 @@ trim_main() {
     trim_pass "apk accepted the !python3-pyc constraint; no bytecode package installed"
   else
     trim_fail "!python3-pyc constraint missing from the world file or the bytecode package was installed"
+  fi
+
+  # Download trim: reported, not failed — falling back to a full install is a supported outcome.
+  if grep -q '/community$' "$rootfs/etc/apk/repositories" 2>/dev/null; then
+    printf 'INFO  download trim: community repository still configured (custom packages, or not applied)\n'
+  else
+    printf 'INFO  download trim: community repository skipped\n'
+  fi
+  if trim_python_is_virtual "$rootfs"; then
+    printf 'INFO  download trim: python3 satisfied by a virtual package (~9 MB not downloaded)\n'
+  else
+    printf 'INFO  download trim: apk installed the real python3 (fallback path; the prune removed it)\n'
   fi
 
   local kib

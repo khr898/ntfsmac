@@ -113,3 +113,15 @@ make_kept_tree() {
   [[ "$output" != *"FAIL"* ]] || false
   [[ "$output" == *"Manual drive gate"* ]] || false
 }
+
+@test "python3 is recognized as virtual only when its apk entry has no origin and no files" {
+  mkdir -p "$ROOT/lib/apk/db"
+  printf 'P:bash\nV:5.3\no:bash\nR:bash\n\nP:python3\nV:20261207.101010\n\n' > "$ROOT/lib/apk/db/installed"
+  trim_python_is_virtual "$ROOT"
+  printf 'P:python3\nV:3.12.16-r0\no:python3\nR:python3.12\n\n' > "$ROOT/lib/apk/db/installed"
+  run trim_python_is_virtual "$ROOT"
+  [ "$status" -ne 0 ]
+  printf 'P:bash\nV:5.3\n\n' > "$ROOT/lib/apk/db/installed"
+  run trim_python_is_virtual "$ROOT"
+  [ "$status" -ne 0 ]
+}

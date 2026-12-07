@@ -168,10 +168,10 @@ PYEOF
   run sh -n "$WORK/vm-setup.sh"
   [ "$status" -eq 0 ]
   [ "$(tail -n 1 "$WORK/vm-setup.sh")" = "ntfsmac_prune" ]
-  grep -qx 'NTFSMAC_GUEST_PRUNE=1' "$WORK/vm-setup.sh"
+  [ "$(sed -n 3p "$WORK/vm-setup.sh")" = "NTFSMAC_GUEST_PRUNE=1" ]
   grep -q 'customPackages) == 0 && strings.TrimSpace(setupScript) == ""' "$WORK/main.go"
   # Only the prune section is safe to execute on the host.
-  sed -n '/^NTFSMAC_GUEST_PRUNE=/,$p' "$WORK/vm-setup.sh" > "$WORK/prune-section.sh"
+  { grep -x 'NTFSMAC_GUEST_PRUNE=1' "$WORK/vm-setup.sh"; sed -n '/^# shellcheck shell=sh$/,$p' "$WORK/vm-setup.sh"; } > "$WORK/prune-section.sh"
   make_guest_tree
   run env NTFSMAC_PRUNE_ROOT="$ROOT" NTFSMAC_PRUNE_CHECK="$TOOLS/check" sh "$WORK/prune-section.sh"
   [ "$status" -eq 0 ]
@@ -181,9 +181,27 @@ PYEOF
 
 @test "the rendered script keeps the prune off when the Go guard says so" {
   render_vm_setup 0
-  sed -n '/^NTFSMAC_GUEST_PRUNE=/,$p' "$WORK/vm-setup.sh" > "$WORK/prune-section.sh"
+  { grep -x 'NTFSMAC_GUEST_PRUNE=0' "$WORK/vm-setup.sh"; sed -n '/^# shellcheck shell=sh$/,$p' "$WORK/vm-setup.sh"; } > "$WORK/prune-section.sh"
   make_guest_tree
   run env NTFSMAC_PRUNE_ROOT="$ROOT" NTFSMAC_PRUNE_CHECK="$TOOLS/check" sh "$WORK/prune-section.sh"
   [[ "$output" == *"skipped"* ]] || false
   [ -d "$ROOT/usr/lib/python3.12" ]
+}
+
+@test "the download trim runs only for default packages and falls back to a plain install" {
+  render_vm_setup 1
+  local guard community virtual upgrade fallback
+  guard="$(grep -n '^if \[ "$NTFSMAC_GUEST_PRUNE" = 1 \]; then$' "$WORK/vm-setup.sh" | cut -d: -f1)"
+  community="$(grep -nF "sed -i '/\\/community\$/d' /etc/apk/repositories" "$WORK/vm-setup.sh" | cut -d: -f1)"
+  virtual="$(grep -nF 'apk --no-network --no-cache add --virtual python3 >/dev/null 2>&1 || true' "$WORK/vm-setup.sh" | cut -d: -f1)"
+  upgrade="$(grep -nx 'apk --update --no-cache upgrade || exit 1' "$WORK/vm-setup.sh" | cut -d: -f1)"
+  fallback="$(grep -nxF 'ntfsmac_add || { apk --no-network --no-cache del python3 >/dev/null 2>&1; ntfsmac_add; }' "$WORK/vm-setup.sh" | cut -d: -f1)"
+  [ -n "$guard" ] && [ -n "$community" ] && [ -n "$virtual" ] && [ -n "$upgrade" ] && [ -n "$fallback" ]
+  [ "$guard" -lt "$community" ] && [ "$community" -lt "$virtual" ] && [ "$virtual" -lt "$upgrade" ] && [ "$upgrade" -lt "$fallback" ]
+}
+
+@test "the community-repo filter removes only community lines" {
+  printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.23/main https://dl-cdn.alpinelinux.org/alpine/v3.23/community > "$ROOT/repositories"
+  sed '/\/community$/d' "$ROOT/repositories" > "$ROOT/out"
+  [ "$(cat "$ROOT/out")" = "https://dl-cdn.alpinelinux.org/alpine/v3.23/main" ]
 }

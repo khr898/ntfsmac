@@ -21,10 +21,10 @@ teardown() {
   run bash -c 'source "$1/build/lib/lock.sh"; source "$1/cli/lib/runtime-alpine.sh"; source "$1/build/lib/patch-runtime-alpine.sh"
                runtime_alpine_load && patch_init_rootfs_runtime_alpine "$2"' _ "$REPO_ROOT" "$WORK"
   [ "$status" -eq 0 ]
-  run grep -n -e '^apk --update --no-cache upgrade || exit 1$' -e '^apk --update --no-cache add %s$' "$WORK/main.go"
+  run grep -n -e '^apk --update --no-cache upgrade || exit 1$' -e '^ntfsmac_add() { apk --update --no-cache add %s; }$' "$WORK/main.go"
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq 2 ]
-  [[ "${lines[0]}" == *"upgrade || exit 1" ]]
-  [[ "${lines[1]}" == *"add %s" ]]
+  [[ "${lines[0]}" == *"upgrade || exit 1" ]] || false
+  [[ "${lines[1]}" == *"add %s; }" ]] || false
   [ "$(( ${lines[1]%%:*} - ${lines[0]%%:*} ))" -eq 1 ]
 }
