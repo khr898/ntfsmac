@@ -141,6 +141,13 @@ decision, not because it changed the package list — it didn't.
 **Net result: 13 → 9 packages.** `bash blkid cryptsetup lsblk lvm2 mount nfs-utils ntfs-3g squashfs-tools`
 written to `build/alpine-packages.trimmed.txt`.
 
+**`!python3-pyc` (2026-12-07, perf trim):** a world *conflict* constraint, not a package. `nfs-utils`
+hard-depends on `python3`; Alpine's `python3-pyc` is `install_if` `python3`, so it silently pulls
+`python3-pycache-pyc0` (4.2 MB download, 10.8 MB installed, APKINDEX v3.23 aarch64). Nothing on the
+mount path runs python (it only serves nfs-utils' admin scripts), and the first-boot prune
+(`build/lib/guest-prune.sh`) removes python afterwards anyway; the constraint just stops the
+bytecode from being downloaded and unpacked on every first boot.
+
 ## Cargo feature flags (real, read from the actual `Cargo.toml` files)
 
 - `anylinuxfs/Cargo.toml`, `vmproxy/Cargo.toml`, `vmrunner-sys/Cargo.toml` — all three declare

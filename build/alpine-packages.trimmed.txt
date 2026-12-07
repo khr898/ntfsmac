@@ -7,3 +7,4 @@ mount
 nfs-utils
 ntfs-3g
 squashfs-tools
+!python3-pyc

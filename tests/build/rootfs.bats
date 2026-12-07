@@ -44,7 +44,7 @@ setup() {
 
   # present: our trimmed list (nfs-utils provides rpc.nfsd; lvm2 provides /etc/lvm/{archive,
   # backup} that vmproxy's guest init hard-requires, see AUDIT.md's corrected lvm2 entry)
-  for pkg in bash blkid cryptsetup lsblk lvm2 mount nfs-utils ntfs-3g squashfs-tools; do
+  for pkg in bash blkid cryptsetup lsblk lvm2 mount nfs-utils ntfs-3g squashfs-tools '!python3-pyc'; do
     [[ "$output" == *"$pkg"* ]] || false
   done
 

@@ -32,9 +32,9 @@ setup() {
 }
 
 @test "trimmed package list matches the KEEP decisions exactly" {
-  run sort "$TRIMMED"
+  run env LC_ALL=C sort "$TRIMMED"
   [ "$status" -eq 0 ]
-  expected=$'bash\nblkid\ncryptsetup\nlsblk\nlvm2\nmount\nnfs-utils\nntfs-3g\nsquashfs-tools'
+  expected=$'!python3-pyc\nbash\nblkid\ncryptsetup\nlsblk\nlvm2\nmount\nnfs-utils\nntfs-3g\nsquashfs-tools'
   [ "$output" = "$expected" ]
 }
 
@@ -54,4 +54,11 @@ setup() {
   run grep -A1 '| `cryptsetup` |' "$AUDIT"
   [ "$status" -eq 0 ]
   [[ "$output" == *"KEEP"* ]]
+}
+
+@test "python bytecode is blocked with an apk conflict constraint, never a cut of python3 itself" {
+  run grep -Fx '!python3-pyc' "$TRIMMED"
+  [ "$status" -eq 0 ]
+  run grep -Fx 'python3' "$TRIMMED"
+  [ "$status" -ne 0 ]
 }
