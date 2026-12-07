@@ -141,3 +141,38 @@ private final class FakeAppRelaunchService: AppRelaunching, @unchecked Sendable 
     controller.restartAndApply(hasActiveMounts: false)
     #expect(relaunchService.relaunchCalled)
 }
+
+// T10 / audit F5: a signature file that can't be read reaches the extractor as nil (which the
+// real extractor rejects — UpdateExtractionServiceTests.extractRejectsMissingSignatureWithoutAttaching).
+private final class RecordingExtractionService: UpdateExtracting, @unchecked Sendable {
+    private(set) var receivedSignature: Data?? = .none
+    func extractAndValidate(dmgURL: URL, signatureData: Data?) async throws -> URL {
+        receivedSignature = .some(signatureData)
+        throw UpdateExtractionError.signatureVerificationFailed("missing")
+    }
+}
+
+@MainActor
+@Test func unreadableSignatureDownloadReachesExtractorAsNil() async {
+    let info = ReleaseUpdateInfo(
+        tagName: "v2.4.0",
+        dmgURL: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v2.4.0/ntfsmac.dmg")!,
+        assetSize: 1000,
+        releaseNotes: "",
+        signatureURL: URL(string: "https://github.com/khr898/ntfsmac/releases/download/v2.4.0/ntfsmac.dmg.sig")!
+    )
+    let missingFile = FileManager.default.temporaryDirectory.appendingPathComponent("missing-\(UUID().uuidString)")
+    let extraction = RecordingExtractionService()
+    let controller = AppUpdateController(
+        checkService: FakeReleaseCheckService(result: .success(info)),
+        downloadService: FakeUpdateDownloadService(result: .success(missingFile)),
+        extractionService: extraction,
+        relaunchService: FakeAppRelaunchService(),
+        productVersionProvider: { ProductVersion(release: "2.3", build: "040926") }
+    )
+    await controller.checkForUpdates()
+    await controller.downloadAndPrepare()
+
+    #expect(extraction.receivedSignature == .some(nil))
+    if case .failed = controller.state {} else { Issue.record("expected .failed, got \(controller.state)") }
+}

@@ -46,14 +46,24 @@ extension UpdateExtracting {
     }
 }
 
+/// Used when the embedded release key can't be loaded: every update is refused rather than
+/// silently skipping signature verification (audit F5 — fail closed).
+public struct RejectAllUpdateSignatureVerifier: UpdateSignatureVerifying {
+    public let reason: String
+    public init(reason: String) { self.reason = reason }
+    public func verify(dmgURL: URL, signatureData: Data) throws -> Bool {
+        throw UpdateExtractionError.signatureVerificationFailed(reason)
+    }
+}
+
 public struct RealUpdateExtractionService: UpdateExtracting {
     private let runner: any (PrivilegedCommandRunning & Sendable)
     private let onMountAttachment: (@Sendable (URL, URL) -> Void)?
-    private let signatureVerifier: (any UpdateSignatureVerifying)?
+    private let signatureVerifier: any UpdateSignatureVerifying
 
     public init(
         runner: any (PrivilegedCommandRunning & Sendable) = RealCommandRunner(),
-        signatureVerifier: (any UpdateSignatureVerifying)? = try? CryptoKitUpdateSignatureVerifier(),
+        signatureVerifier: any UpdateSignatureVerifying = Self.makeDefaultVerifier(),
         onMountAttachment: (@Sendable (URL, URL) -> Void)? = nil
     ) {
         self.runner = runner
@@ -61,21 +71,33 @@ public struct RealUpdateExtractionService: UpdateExtracting {
         self.onMountAttachment = onMountAttachment
     }
 
+    /// The embedded-key verifier, or a reject-all verifier if that key can't be loaded.
+    public static func makeDefaultVerifier(
+        base64PublicKey: String = CryptoKitUpdateSignatureVerifier.defaultPublicKeyBase64
+    ) -> any UpdateSignatureVerifying {
+        do {
+            return try CryptoKitUpdateSignatureVerifier(base64PublicKey: base64PublicKey)
+        } catch {
+            return RejectAllUpdateSignatureVerifier(reason: "updater public key unavailable")
+        }
+    }
+
     public func extractAndValidate(dmgURL: URL, signatureData: Data?) async throws -> URL {
         // Pre-mount cryptographic authenticity verification: release DMGs must be signed
         // offline with an authorized Ed25519 key. Verifying the signature BEFORE hdiutil attach
-        // ensures that malformed or tampered DMGs are never mounted or executed.
-        if let verifier = signatureVerifier {
-            guard let signatureData else {
-                try? FileManager.default.removeItem(at: dmgURL)
-                throw UpdateExtractionError.signatureVerificationFailed("Missing cryptographic release signature for DMG")
+        // ensures that malformed or tampered DMGs are never mounted or executed. There is no
+        // path past this block without `verify` returning normally.
+        guard let signatureData else {
+            try? FileManager.default.removeItem(at: dmgURL)
+            throw UpdateExtractionError.signatureVerificationFailed("Missing cryptographic release signature for DMG")
+        }
+        do {
+            guard try signatureVerifier.verify(dmgURL: dmgURL, signatureData: signatureData) else {
+                throw SignatureVerificationError.signatureMismatch
             }
-            do {
-                _ = try verifier.verify(dmgURL: dmgURL, signatureData: signatureData)
-            } catch {
-                try? FileManager.default.removeItem(at: dmgURL)
-                throw UpdateExtractionError.signatureVerificationFailed("Cryptographic signature verification failed: \(error)")
-            }
+        } catch {
+            try? FileManager.default.removeItem(at: dmgURL)
+            throw UpdateExtractionError.signatureVerificationFailed("Cryptographic signature verification failed: \(error)")
         }
 
         let fileManager = FileManager.default

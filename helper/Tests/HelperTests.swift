@@ -740,6 +740,19 @@ private func makeStagingRoot() throws -> String {
     #expect(insecurePathComponent(atPath: script.path, requiredOwner: getuid()) == script.resolvingSymlinksInPath().path)
 }
 
+@Test func releaseHelperIgnoresSkipRootPathEnv() throws {
+    // T10 / audit F4: no environment variable may switch the root-path check off.
+    let dir = try makeStagingRoot()
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    let script = URL(fileURLWithPath: dir).appendingPathComponent("group-writable")
+    try "#!/bin/sh\n".write(to: script, atomically: true, encoding: .utf8)
+    _ = chmod(script.path, 0o775)
+
+    setenv("NTFSMAC_SKIP_ROOT_PATH_CHECK", "1", 1)
+    defer { unsetenv("NTFSMAC_SKIP_ROOT_PATH_CHECK") }
+    #expect(isSecureRootOwnedExecutable(atPath: script.path) == false)
+}
+
 @Test func insecurePathComponentAgreesWithIsSecureRootOwnedExecutable() {
     // A user-owned temp file is never secure for root; both views of the check must agree.
     let path = FileManager.default.temporaryDirectory.path

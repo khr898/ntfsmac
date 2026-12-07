@@ -91,7 +91,7 @@ private func createMockBundle(at destination: URL, missing: [String] = []) throw
     try createMockBundle(at: mockApp)
 
     let runner = FakeCommandRunner()
-    let service = RealUpdateExtractionService(runner: runner, signatureVerifier: nil) { _, mountPoint in
+    let service = RealUpdateExtractionService(runner: runner, signatureVerifier: AcceptingVerifier()) { _, mountPoint in
         // Simulate hdiutil attach populating the mount point
         try? FileManager.default.copyItem(at: mockApp, to: mountPoint.appendingPathComponent("ntfsmac.app"))
     }
@@ -99,7 +99,7 @@ private func createMockBundle(at destination: URL, missing: [String] = []) throw
     let fakeDMG = tempDir.appendingPathComponent("update.dmg")
     try "dummy".write(to: fakeDMG, atomically: true, encoding: .utf8)
 
-    let stagedApp = try await service.extractAndValidate(dmgURL: fakeDMG)
+    let stagedApp = try await service.extractAndValidate(dmgURL: fakeDMG, signatureData: testSignature)
     defer { try? FileManager.default.removeItem(at: stagedApp.deletingLastPathComponent()) }
 
     #expect(FileManager.default.fileExists(atPath: stagedApp.appendingPathComponent("Contents/MacOS/ntfsmac-gui").path))
@@ -118,7 +118,7 @@ private func createMockBundle(at destination: URL, missing: [String] = []) throw
     try createMockBundle(at: mockApp, missing: ["gui"])
 
     let runner = FakeCommandRunner()
-    let service = RealUpdateExtractionService(runner: runner, signatureVerifier: nil) { _, mountPoint in
+    let service = RealUpdateExtractionService(runner: runner, signatureVerifier: AcceptingVerifier()) { _, mountPoint in
         try? FileManager.default.copyItem(at: mockApp, to: mountPoint.appendingPathComponent("ntfsmac.app"))
     }
 
@@ -126,7 +126,7 @@ private func createMockBundle(at destination: URL, missing: [String] = []) throw
     try "dummy".write(to: fakeDMG, atomically: true, encoding: .utf8)
 
     await #expect(throws: UpdateExtractionError.invalidBundleStructure("Missing main executable ntfsmac-gui")) {
-        _ = try await service.extractAndValidate(dmgURL: fakeDMG)
+        _ = try await service.extractAndValidate(dmgURL: fakeDMG, signatureData: testSignature)
     }
 }
 
@@ -141,7 +141,7 @@ private func createMockBundle(at destination: URL, missing: [String] = []) throw
 
     let runner = FakeCommandRunner()
     runner.codesignExitCode = 1 // simulate broken signature
-    let service = RealUpdateExtractionService(runner: runner, signatureVerifier: nil) { _, mountPoint in
+    let service = RealUpdateExtractionService(runner: runner, signatureVerifier: AcceptingVerifier()) { _, mountPoint in
         try? FileManager.default.copyItem(at: mockApp, to: mountPoint.appendingPathComponent("ntfsmac.app"))
     }
 
@@ -149,7 +149,7 @@ private func createMockBundle(at destination: URL, missing: [String] = []) throw
     try "dummy".write(to: fakeDMG, atomically: true, encoding: .utf8)
 
     await #expect(throws: UpdateExtractionError.codeSignatureInvalid) {
-        _ = try await service.extractAndValidate(dmgURL: fakeDMG)
+        _ = try await service.extractAndValidate(dmgURL: fakeDMG, signatureData: testSignature)
     }
 }
 
@@ -168,15 +168,116 @@ private func createMockBundle(at destination: URL, missing: [String] = []) throw
     #expect(hasQuarantineAttribute(at: mockApp))
 
     let runner = FakeCommandRunner()
-    let service = RealUpdateExtractionService(runner: runner, signatureVerifier: nil) { _, mountPoint in
+    let service = RealUpdateExtractionService(runner: runner, signatureVerifier: AcceptingVerifier()) { _, mountPoint in
         try? FileManager.default.copyItem(at: mockApp, to: mountPoint.appendingPathComponent("ntfsmac.app"))
     }
 
     let fakeDMG = tempDir.appendingPathComponent("update.dmg")
     try "dummy".write(to: fakeDMG, atomically: true, encoding: .utf8)
 
-    let stagedApp = try await service.extractAndValidate(dmgURL: fakeDMG)
+    let stagedApp = try await service.extractAndValidate(dmgURL: fakeDMG, signatureData: testSignature)
     defer { try? FileManager.default.removeItem(at: stagedApp.deletingLastPathComponent()) }
 
     #expect(!hasQuarantineAttribute(at: stagedApp))
+}
+
+// MARK: - T10 / audit F5: the Ed25519 check is mandatory and runs before any hdiutil call
+
+private let testSignature = Data(repeating: 0xAB, count: 64)
+
+private struct AcceptingVerifier: UpdateSignatureVerifying {
+    func verify(dmgURL: URL, signatureData: Data) throws -> Bool { true }
+}
+
+private struct RejectingVerifier: UpdateSignatureVerifying {
+    func verify(dmgURL: URL, signatureData: Data) throws -> Bool {
+        throw SignatureVerificationError.signatureMismatch
+    }
+}
+
+/// Records how many runner calls had happened when `verify` ran.
+private final class OrderSpyVerifier: UpdateSignatureVerifying, @unchecked Sendable {
+    let runner: FakeCommandRunner
+    private(set) var runnerCallsAtVerify: Int?
+    init(runner: FakeCommandRunner) { self.runner = runner }
+    func verify(dmgURL: URL, signatureData: Data) throws -> Bool {
+        runnerCallsAtVerify = runner.invocations.count
+        return true
+    }
+}
+
+private func makeFakeDMG() throws -> (dir: URL, dmg: URL) {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let dmg = dir.appendingPathComponent("update.dmg")
+    try "dummy".write(to: dmg, atomically: true, encoding: .utf8)
+    return (dir, dmg)
+}
+
+@Test func extractRejectsBadSignatureWithoutAttaching() async throws {
+    let (dir, dmg) = try makeFakeDMG()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let runner = FakeCommandRunner()
+    let service = RealUpdateExtractionService(runner: runner, signatureVerifier: RejectingVerifier())
+
+    await #expect(throws: UpdateExtractionError.self) {
+        _ = try await service.extractAndValidate(dmgURL: dmg, signatureData: testSignature)
+    }
+    #expect(runner.invocations.isEmpty)
+}
+
+@Test func extractRejectsMissingSignatureWithoutAttaching() async throws {
+    let (dir, dmg) = try makeFakeDMG()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let runner = FakeCommandRunner()
+    let service = RealUpdateExtractionService(runner: runner, signatureVerifier: AcceptingVerifier())
+
+    await #expect(throws: UpdateExtractionError.self) {
+        _ = try await service.extractAndValidate(dmgURL: dmg, signatureData: nil)
+    }
+    #expect(runner.invocations.isEmpty)
+}
+
+@Test func extractVerifiesBeforeAnyRunnerCall() async throws {
+    let (dir, dmg) = try makeFakeDMG()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let runner = FakeCommandRunner()
+    let spy = OrderSpyVerifier(runner: runner)
+    let service = RealUpdateExtractionService(runner: runner, signatureVerifier: spy)
+
+    // No bundle appears at the mount point, so extraction fails after attach — irrelevant here.
+    _ = try? await service.extractAndValidate(dmgURL: dmg, signatureData: testSignature)
+    #expect(spy.runnerCallsAtVerify == 0)
+    #expect(runner.invocations.contains { $0.path == "/usr/bin/hdiutil" && $0.args.first == "attach" })
+}
+
+@Test func unusablePublicKeyFallsBackToRejectAllVerifier() async throws {
+    let (dir, dmg) = try makeFakeDMG()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let verifier = RealUpdateExtractionService.makeDefaultVerifier(base64PublicKey: "not-a-key")
+    #expect(throws: UpdateExtractionError.self) {
+        _ = try verifier.verify(dmgURL: dmg, signatureData: testSignature)
+    }
+
+    let runner = FakeCommandRunner()
+    let service = RealUpdateExtractionService(runner: runner, signatureVerifier: verifier)
+    await #expect(throws: UpdateExtractionError.self) {
+        _ = try await service.extractAndValidate(dmgURL: dmg, signatureData: testSignature)
+    }
+    #expect(runner.invocations.isEmpty)
+}
+
+private struct FalseReturningVerifier: UpdateSignatureVerifying {
+    func verify(dmgURL: URL, signatureData: Data) throws -> Bool { false }
+}
+
+@Test func extractTreatsFalseVerificationAsRejection() async throws {
+    let (dir, dmg) = try makeFakeDMG()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let runner = FakeCommandRunner()
+    let service = RealUpdateExtractionService(runner: runner, signatureVerifier: FalseReturningVerifier())
+    await #expect(throws: UpdateExtractionError.self) {
+        _ = try await service.extractAndValidate(dmgURL: dmg, signatureData: testSignature)
+    }
+    #expect(runner.invocations.isEmpty)
 }

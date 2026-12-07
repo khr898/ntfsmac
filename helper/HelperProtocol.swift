@@ -147,11 +147,10 @@ public func resolveAnylinuxfsPath(fileManager: FileManager = .default) -> String
 /// and not writable by group or others (st_mode & 0o022 == 0).
 /// Prevents local privilege escalation where an attacker modifies an executable or replaces
 /// a directory component to trick a root daemon into running malicious code.
+/// No environment switch can disable this (audit F4): tests exercise `insecurePathComponent`
+/// with their own `requiredOwner` instead.
 public func isSecureRootOwnedExecutable(atPath path: String) -> Bool {
-    if ProcessInfo.processInfo.environment["NTFSMAC_SKIP_ROOT_PATH_CHECK"] == "1" {
-        return true
-    }
-    return insecurePathComponent(atPath: path) == nil
+    insecurePathComponent(atPath: path) == nil
 }
 
 /// The first path (the executable itself, then each ancestor up to `/`) that fails the
