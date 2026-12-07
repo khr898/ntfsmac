@@ -442,6 +442,20 @@ security_print_state() {
   printf 'security_overall=%s reason=%s\n' "$overall" "$overall_reason"
 }
 
+# security_overall_for <private_link> <pf_policy> <vpn_route> — prints "<state> <REASON>".
+# The single overall rule shared by the mount transaction and the read-only status check.
+security_overall_for() {
+  local private_state="$1" pf_state="$2" route_state="$3"
+  if [[ "$private_state" == "enforced" && "$pf_state" == "enforced" \
+    && ( "$route_state" == "enforced" || "$route_state" == "notRequired" ) ]]; then
+    printf 'enforced SECURITY_ENFORCED\n'
+  elif [[ "$private_state" == "unknown" ]]; then
+    printf 'unknown PRIVATE_LINK_UNRESOLVED\n'
+  else
+    printf 'notEnforced SECURITY_INCOMPLETE\n'
+  fi
+}
+
 security_release_pf() {
   local anchor="$1" token="$2" session failed="0"
   [[ "$anchor" == "$SECURITY_ANCHOR_PREFIX"* ]] || return 1
@@ -623,17 +637,7 @@ security_apply_for_mount() {
     fi
   fi
 
-  if [[ "$private_state" == "enforced" && "$pf_state" == "enforced" \
-    && ( "$route_state" == "enforced" || "$route_state" == "notRequired" ) ]]; then
-    overall="enforced"
-    overall_reason="SECURITY_ENFORCED"
-  elif [[ "$private_state" == "unknown" ]]; then
-    overall="unknown"
-    overall_reason="PRIVATE_LINK_UNRESOLVED"
-  else
-    overall="notEnforced"
-    overall_reason="SECURITY_INCOMPLETE"
-  fi
+  read -r overall overall_reason <<< "$(security_overall_for "$private_state" "$pf_state" "$route_state")"
 
   security_write_state "$session" "$endpoint" "$subnet" "$interface" "$anchor" "$token" \
     "$route_owned" "$private_state" "$private_reason" "$route_state" "$route_reason" \
@@ -763,4 +767,127 @@ security_teardown_all() {
     return 1
   fi
   printf 'security_teardown=enforced reason=ALL_SESSIONS_REMOVED\n'
+}
+
+# --- Read-only status (security-status.sh) -------------------------------------------------
+# Re-verifies a stored session against live PF/route/mount state. A live check may only
+# downgrade a stored state, never upgrade it, and nothing here mutates PF, routes or state.
+
+# security_status_pair <file> <state_key> <reason_key> — prints "<state> <REASON>", or
+# "unknown STATE_INVALID" when either stored token is outside the fixed vocabulary.
+security_status_pair() {
+  local file="$1" state reason
+  state="$(security_state_value "$file" "$2" 2>/dev/null || true)"
+  reason="$(security_state_value "$file" "$3" 2>/dev/null || true)"
+  case "$state" in
+    enforced|notEnforced|notRequired|unknown) ;;
+    *) state="" ;;
+  esac
+  if [[ -z "$state" || ! "$reason" =~ ^[A-Z0-9_]+$ ]]; then
+    printf 'unknown STATE_INVALID\n'
+    return 0
+  fi
+  printf '%s %s\n' "$state" "$reason"
+}
+
+# security_status_mount_observed <endpoint> — true when an NFS mount's source host resolves to
+# exactly this endpoint.
+security_status_mount_observed() {
+  local endpoint="$1" line source host resolved
+  while IFS= read -r line; do
+    source="${line%% on *}"
+    [[ -n "$line" && "$source" != "$line" ]] || continue
+    host="${source%%:*}"
+    resolved="$(security_resolve_host "$host" 2>/dev/null)" || continue
+    [[ "$resolved" == "$endpoint" ]] && return 0
+  done <<< "$(security_mount_output)"
+  return 1
+}
+
+# security_status_session <diskN|diskNsM> — prints the 4-line security_* contract.
+# Returns 1 for an invalid session or unsafe state dir, 3 when no state exists.
+security_status_session() {
+  local session="$1" state_file anchor endpoint interface route_owned live_iface pf_info rules
+  local private private_reason route route_reason pf pf_reason overall overall_reason
+  security_valid_session "$session" || return 1
+  if [[ -L "$SECURITY_STATE_DIR" ]]; then
+    echo "security-status: state directory is a symlink; refusing" >&2
+    return 1
+  fi
+  state_file="$SECURITY_STATE_DIR/$session.state"
+  if [[ -L "$state_file" || ( -e "$state_file" && ! -f "$state_file" ) ]]; then
+    security_print_state unknown STATE_ENTRY_UNSAFE unknown STATE_ENTRY_UNSAFE \
+      unknown STATE_ENTRY_UNSAFE unknown STATE_ENTRY_UNSAFE
+    return 0
+  fi
+  [[ -f "$state_file" ]] || return 3
+
+  read -r private private_reason <<< "$(security_status_pair "$state_file" private_link private_reason)"
+  read -r route route_reason <<< "$(security_status_pair "$state_file" vpn_route vpn_route_reason)"
+  read -r pf pf_reason <<< "$(security_status_pair "$state_file" pf_policy pf_reason)"
+  anchor="$(security_state_value "$state_file" anchor 2>/dev/null || true)"
+  endpoint="$(security_state_value "$state_file" endpoint 2>/dev/null || true)"
+  interface="$(security_state_value "$state_file" interface 2>/dev/null || true)"
+  route_owned="$(security_state_value "$state_file" route_owned 2>/dev/null || true)"
+
+  if [[ "$pf" == "enforced" ]]; then
+    if [[ "$anchor" != "$SECURITY_ANCHOR_PREFIX$session" ]]; then
+      pf="unknown"; pf_reason="STATE_INVALID"
+    elif ! pf_info="$("$SECURITY_PFCTL_BIN" -s info 2>/dev/null)"; then
+      pf="unknown"; pf_reason="PF_INSPECTION_FAILED"
+    elif [[ "$pf_info" != *"Status: Enabled"* ]]; then
+      pf="notEnforced"; pf_reason="PF_DISABLED"
+    elif ! rules="$("$SECURITY_PFCTL_BIN" -a "$anchor" -sr 2>/dev/null)" \
+      || [[ -z "${rules//[[:space:]]/}" ]]; then
+      pf="notEnforced"; pf_reason="PF_ANCHOR_MISSING"
+    fi
+  fi
+
+  if [[ "$route" == "enforced" || "$route" == "notRequired" ]]; then
+    if ! route_guard_valid_endpoint "$endpoint" || [[ ! "$interface" =~ ^bridge[0-9]+$ ]] \
+      || [[ "$route" == "enforced" && "$route_owned" != "1" ]]; then
+      route="unknown"; route_reason="STATE_INVALID"
+    else
+      live_iface="$(route_guard_interface_for "$endpoint")"
+      if [[ "$live_iface" != "$interface" ]]; then
+        if [[ "$route" == "notRequired" && "$live_iface" =~ ^(utun|ppp|tun)[0-9]*$ ]]; then
+          route_reason="VPN_CAPTURED_AFTER_MOUNT"
+        else
+          route_reason="ROUTE_DRIFTED"
+        fi
+        route="notEnforced"
+      fi
+    fi
+  fi
+
+  if [[ "$private" == "enforced" ]]; then
+    if ! route_guard_valid_endpoint "$endpoint"; then
+      private="unknown"; private_reason="STATE_INVALID"
+    elif ! security_status_mount_observed "$endpoint"; then
+      private="unknown"; private_reason="MOUNT_NOT_OBSERVED"
+    fi
+  fi
+
+  read -r overall overall_reason <<< "$(security_overall_for "$private" "$pf" "$route")"
+  security_print_state "$private" "$private_reason" "$route" "$route_reason" \
+    "$pf" "$pf_reason" "$overall" "$overall_reason"
+}
+
+# security_status_all — one "session=<disk>" header + 4-line block per recorded session.
+security_status_all() {
+  local state_file session found="0"
+  if [[ -L "$SECURITY_STATE_DIR" ]]; then
+    echo "security-status: state directory is a symlink; refusing" >&2
+    return 1
+  fi
+  [[ -d "$SECURITY_STATE_DIR" ]] || return 3
+  for state_file in "$SECURITY_STATE_DIR"/*.state; do
+    [[ -e "$state_file" || -L "$state_file" ]] || continue
+    session="$(basename "$state_file" .state)"
+    security_valid_session "$session" || continue
+    found="1"
+    printf 'session=%s\n' "$session"
+    security_status_session "$session" || true
+  done
+  [[ "$found" == "1" ]] || return 3
 }

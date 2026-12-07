@@ -556,3 +556,35 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   run "$SCRIPT" --json
   [[ "$output" == *'"root_resolution":"ok"'* ]] || false
 }
+
+# T06: per-session security status. The state dir is root 0700, so unprivileged diagnose
+# reports that it needs sudo instead of escalating.
+@test "security sessions require sudo when diagnose runs unprivileged" {
+  export NTFSMAC_EFFECTIVE_UID=501
+  run "$SCRIPT"
+  [[ "$output" == *"diagnose: security sessions: requires sudo"* ]] || false
+  run "$SCRIPT" --json
+  [[ "$output" == *'"security_sessions":null'* ]] || false
+}
+
+@test "security sessions under root list each session's states without reasons in text" {
+  export NTFSMAC_SECURITY_STATE_DIR="$FIXTURE_DIR/security"
+  mkdir -p "$NTFSMAC_SECURITY_STATE_DIR"
+  printf 'schema=1\nsession=disk4s4\nendpoint=172.27.1.2\ninterface=bridge100\nanchor=com.apple/ntfsmac-disk4s4\nroute_owned=0\nprivate_link=notEnforced\nprivate_reason=NFS_SOFT_UNPROVEN\nvpn_route=unknown\nvpn_route_reason=ROUTE_SKIPPED_UNSAFE_MOUNT\npf_policy=notEnforced\npf_reason=PF_SKIPPED_UNSAFE_MOUNT\n' \
+    > "$NTFSMAC_SECURITY_STATE_DIR/disk4s4.state"
+  NTFSMAC_EFFECTIVE_UID=0 run "$SCRIPT"
+  [[ "$output" == *"diagnose: security sessions:"* ]] || false
+  [[ "$output" == *"diagnose:   disk4s4: private_link=notEnforced vpn_route=unknown pf_policy=notEnforced overall=notEnforced"* ]] || false
+  [[ "$output" != *"NFS_SOFT_UNPROVEN"* ]] || false
+  [[ "$output" != *"172.27"* ]] || false
+  NTFSMAC_EFFECTIVE_UID=0 run "$SCRIPT" --json
+  [[ "$output" == *'"security_sessions":[{"session":"disk4s4","private_link":"notEnforced","vpn_route":"unknown","pf_policy":"notEnforced","overall":"notEnforced","reasons":{"private_link":"NFS_SOFT_UNPROVEN","vpn_route":"ROUTE_SKIPPED_UNSAFE_MOUNT","pf_policy":"PF_SKIPPED_UNSAFE_MOUNT","overall":"SECURITY_INCOMPLETE"}}]'* ]] || false
+}
+
+@test "security sessions under root with no recorded session report none" {
+  export NTFSMAC_SECURITY_STATE_DIR="$FIXTURE_DIR/no-security"
+  NTFSMAC_EFFECTIVE_UID=0 run "$SCRIPT"
+  [[ "$output" == *"diagnose: security sessions: none"* ]] || false
+  NTFSMAC_EFFECTIVE_UID=0 run "$SCRIPT" --json
+  [[ "$output" == *'"security_sessions":[]'* ]] || false
+}

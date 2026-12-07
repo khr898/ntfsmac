@@ -659,6 +659,59 @@ check_macos_version() {
   fi
 }
 
+# Per-session security states from lib/security-status.sh. Its state dir is root 0700, so an
+# unprivileged diagnose reports "requires_sudo" instead of escalating. Sets SECURITY_SESSIONS
+# (requires_sudo|none|unavailable|listed), SECURITY_SESSIONS_TEXT and SECURITY_SESSIONS_JSON.
+check_security_sessions() {
+  local effective_uid="${NTFSMAC_EFFECTIVE_UID:-$EUID}" status_script output rc=0
+  local line session="" next_session states="" reasons="" text="" json=""
+  local line_re='^security_(private_link|vpn_route|pf_policy|overall)=(enforced|notEnforced|notRequired|unknown) reason=([A-Z0-9_]+)$'
+  SECURITY_SESSIONS="requires_sudo"
+  SECURITY_SESSIONS_TEXT=""
+  SECURITY_SESSIONS_JSON="null"
+  [[ "$effective_uid" == "0" ]] || return 0
+
+  SECURITY_SESSIONS="unavailable"
+  status_script="$SCRIPT_DIR/../lib/security-status.sh"
+  [[ -x "$status_script" ]] || return 0
+  output="$("$status_script" 2>/dev/null)" || rc=$?
+  if [[ "$rc" -eq 3 ]]; then
+    SECURITY_SESSIONS="none"
+    SECURITY_SESSIONS_JSON="[]"
+    return 0
+  fi
+  [[ "$rc" -eq 0 ]] || return 0
+
+  # A trailing "session=" sentinel flushes the last block through the same path.
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^session=(disk[0-9]+(s[0-9]+)?)?$ ]]; then
+      next_session="${BASH_REMATCH[1]}"
+      if [[ -n "$session" ]]; then
+        text="${text}diagnose:   ${session}:${states}"$'\n'
+        json="${json:+$json,}{\"session\":\"$session\"$(security_states_json "$states"),\"reasons\":{${reasons#,}}}"
+      fi
+      session="$next_session"
+      states=""
+      reasons=""
+    elif [[ -n "$session" && "$line" =~ $line_re ]]; then
+      states="$states ${BASH_REMATCH[1]}=${BASH_REMATCH[2]}"
+      reasons="$reasons,\"${BASH_REMATCH[1]}\":\"${BASH_REMATCH[3]}\""
+    fi
+  done <<< "$output"$'\nsession='
+  SECURITY_SESSIONS="listed"
+  SECURITY_SESSIONS_TEXT="${text%$'\n'}"
+  SECURITY_SESSIONS_JSON="[$json]"
+}
+
+# security_states_json " k1=v1 k2=v2" -> ,"k1":"v1","k2":"v2"
+security_states_json() {
+  local pair out=""
+  for pair in $1; do
+    out="$out,\"${pair%%=*}\":\"${pair#*=}\""
+  done
+  printf '%s' "$out"
+}
+
 main() {
   local kernel_pin bridge mounts nfs_parameters mount_count network_helper nfs_transport_contract architecture healthy=1
   local root_resolution
@@ -688,6 +741,7 @@ main() {
   [[ "$helper_status" == "installed" ]] && helper_installed=1
   check_vpn_default_route && vpn_default_route=1
   check_alpine_runtime || true
+  check_security_sessions
   anylinuxfs_version="$(component_version anylinuxfs)"
   anylinuxfs_version_status="$(version_status "$anylinuxfs_version" "$ANYLINUXFS_EXPECTED_VERSION")"
   gvproxy_version="$(component_version gvproxy)"
@@ -743,7 +797,7 @@ main() {
     [[ "$vpn_default_route" -eq 1 ]] && vpn_json=true || vpn_json=false
     missing_json="$(component_json_array "$MISSING_COMPONENTS")"
     quarantined_json="$(component_json_array "$QUARANTINED_COMPONENTS")"
-    printf '{"diagnostic_schema":%s,"healthy":%s,"ntfsmac_version":"%s","build_version":"%s","macos_version":"%s","architecture":"%s","helper_installed":%s,"helper_status":"%s","missing_binaries":%s,"missing_components":%s,"quarantined_binaries":%s,"quarantined_components":%s,"kernel_pin":"%s","root_resolution":"%s","anylinuxfs_version":"%s","anylinuxfs_expected_version":"%s","anylinuxfs_version_status":"%s","anylinuxfs_source_commit":"%s","vmproxy_source_version":"%s","libkrun_version":"%s","libkrunfw_version":"%s","gvproxy_version":"%s","gvproxy_expected_version":"%s","gvproxy_version_status":"%s","gvproxy_source_commit":"%s","vmnet_helper_version":"%s","vmnet_helper_expected_version":"%s","vmnet_helper_version_status":"%s","vmnet_helper_source_commit":"%s","alpine_runtime_tag":"%s","alpine_runtime_digest":"%s","alpine_runtime_state":"%s","alpine_installed_cache":"%s","alpine_installed_version":"%s","ntfs_3g_version":"%s","nfs_utils_version":"%s","bridge":"%s","network_helper":"%s","nfs_transport_contract":"%s","vpn_default_route":%s,"nfs_mount_count":%s,"network_proxy_configured":%s,"network_proxy_source":"%s","network_proxy_url":"%s"}\n' \
+    printf '{"diagnostic_schema":%s,"healthy":%s,"ntfsmac_version":"%s","build_version":"%s","macos_version":"%s","architecture":"%s","helper_installed":%s,"helper_status":"%s","missing_binaries":%s,"missing_components":%s,"quarantined_binaries":%s,"quarantined_components":%s,"kernel_pin":"%s","root_resolution":"%s","anylinuxfs_version":"%s","anylinuxfs_expected_version":"%s","anylinuxfs_version_status":"%s","anylinuxfs_source_commit":"%s","vmproxy_source_version":"%s","libkrun_version":"%s","libkrunfw_version":"%s","gvproxy_version":"%s","gvproxy_expected_version":"%s","gvproxy_version_status":"%s","gvproxy_source_commit":"%s","vmnet_helper_version":"%s","vmnet_helper_expected_version":"%s","vmnet_helper_version_status":"%s","vmnet_helper_source_commit":"%s","alpine_runtime_tag":"%s","alpine_runtime_digest":"%s","alpine_runtime_state":"%s","alpine_installed_cache":"%s","alpine_installed_version":"%s","ntfs_3g_version":"%s","nfs_utils_version":"%s","bridge":"%s","network_helper":"%s","nfs_transport_contract":"%s","vpn_default_route":%s,"nfs_mount_count":%s,"network_proxy_configured":%s,"network_proxy_source":"%s","network_proxy_url":"%s","security_sessions":%s}\n' \
       "$NTFSMAC_DIAGNOSTIC_SCHEMA_VERSION" "$healthy_json" "$NTFSMAC_VERSION" \
       "$NTFSMAC_BUILD_VERSION" "$macos_version" "$architecture" "$helper_json" "$helper_status" \
       "$MISSING_BINS" "$missing_json" "$QUARANTINED_BINS" "$quarantined_json" \
@@ -757,7 +811,8 @@ main() {
       "$ALPINE_INSTALLED_CACHE" "$ALPINE_INSTALLED_VERSION" "$NTFS_3G_VERSION" \
       "$NFS_UTILS_VERSION" "$bridge" "$network_helper" "$nfs_transport_contract" \
       "$vpn_json" "$mount_count" \
-      "$network_proxy_configured" "$network_proxy_source" "$network_proxy_url"
+      "$network_proxy_configured" "$network_proxy_source" "$network_proxy_url" \
+      "$SECURITY_SESSIONS_JSON"
   else
     echo "diagnose: ntfsmac version: $NTFSMAC_VERSION ($NTFSMAC_BUILD_VERSION)"
     echo "diagnose: macOS version: $macos_version"
@@ -809,6 +864,14 @@ main() {
     echo "diagnose: NFS transport contract: $nfs_transport_contract"
     echo "diagnose: VPN default route: $([[ "$vpn_default_route" -eq 1 ]] && echo detected || echo not detected)"
     echo "diagnose: current NFS mount count: $mount_count"
+    case "$SECURITY_SESSIONS" in
+      requires_sudo) echo "diagnose: security sessions: requires sudo" ;;
+      listed)
+        echo "diagnose: security sessions:"
+        printf '%s\n' "$SECURITY_SESSIONS_TEXT"
+        ;;
+      *) echo "diagnose: security sessions: $SECURITY_SESSIONS" ;;
+    esac
     echo "diagnose: overall: $([[ $healthy -eq 1 ]] && echo healthy || echo degraded)"
   fi
 
