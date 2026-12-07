@@ -14,6 +14,16 @@ public protocol HelperMounting {
 
 extension HelperClient: HelperMounting {}
 
+/// Read-only per-session security status seam (`HelperClient.securityStatus`). Separate from
+/// `HelperMounting` so mount-only fakes don't have to implement it; a helper without it reads as
+/// `.unknown` everywhere.
+@MainActor
+public protocol SecurityStatusProviding {
+    func securityStatus(device: String) async throws -> CommandResult
+}
+
+extension HelperClient: SecurityStatusProviding {}
+
 /// One mounted drive: the `Drive` plus its real mount point and per-drive read-only/dirty
 /// landing state. Multi-mount (PLAN.md / GUI-PLAN.md "v2") means the controller holds a list
 /// of these, not a single optional drive. `isDirty` is per-drive so `DriveRow`'s
@@ -25,6 +35,8 @@ public struct MountedDrive: Identifiable, Equatable, Sendable {
     public var isReadOnly: Bool
     public var isDirty: Bool
     public var isVerified: Bool
+    /// Last measured security status; nil until the mount output or a helper refresh supplies it.
+    public var security: SecuritySessionStatus?
     public var id: String { drive.id }
 
     public init(
@@ -32,13 +44,15 @@ public struct MountedDrive: Identifiable, Equatable, Sendable {
         mountPoint: String?,
         isReadOnly: Bool,
         isDirty: Bool,
-        isVerified: Bool = true
+        isVerified: Bool = true,
+        security: SecuritySessionStatus? = nil
     ) {
         self.drive = drive
         self.mountPoint = mountPoint
         self.isReadOnly = isReadOnly
         self.isDirty = isDirty
         self.isVerified = isVerified
+        self.security = security
     }
 }
 
@@ -55,8 +69,12 @@ public final class MountController: ObservableObject {
     @Published public internal(set) var errorMessage: String?
     @Published public private(set) var reconciliationWarning: String?
     @Published public private(set) var credentialRequiredDeviceID: String?
+    /// Drives whose first security fetch is in flight (rendered as a spinner, at most ~3 s).
+    @Published public private(set) var securityLoadingIDs: Set<String> = []
 
     private let helper: any HelperMounting
+    private let securityProvider: (any SecurityStatusProviding)?
+    private var securityTask: Task<Void, Never>?
     private let readOnlyChecker: any MountReadOnlyChecking
     private let snapshotProvider: any MountSnapshotProviding
     private let appState: AppState
@@ -79,6 +97,7 @@ public final class MountController: ObservableObject {
         appState: AppState
     ) {
         self.helper = helper
+        self.securityProvider = helper as? any SecurityStatusProviding
         self.readOnlyChecker = readOnlyChecker
         self.snapshotProvider = snapshotProvider
             ?? (helper as? any MountSnapshotProviding)
@@ -88,6 +107,7 @@ public final class MountController: ObservableObject {
 
     deinit {
         pollTask?.cancel()
+        securityTask?.cancel()
     }
 
     /// Derive the helper driver from the parsed fstype when the caller didn't pin one. ext-family
@@ -149,6 +169,49 @@ public final class MountController: ObservableObject {
         self.isPopoverVisible = visible
         if changed && visible, let knownDrives = pollingKnownDrives {
             startPolling(knownDrives: knownDrives, interval: activePollingInterval, idleInterval: idlePollingInterval)
+        }
+        guard changed else { return }
+        securityTask?.cancel()
+        securityTask = nil
+        if visible {
+            // Security status is only shown in the popover, so it is only refreshed while the
+            // popover is open: once now, then every 30 s. No always-on timer.
+            securityTask = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    guard let self else { return }
+                    await self.refreshSecurity()
+                    try? await Task.sleep(for: .seconds(30))
+                }
+            }
+        }
+    }
+
+    /// Asks the helper for each mounted drive's live security status, one drive at a time. A
+    /// missing helper method, XPC error, no recorded state, or unparseable output all become
+    /// `.unknown` (✗), never a crash and never a ✓.
+    public func refreshSecurity() async {
+        let ids = mountedDrives.map(\.id)
+        let firstFetch = Set(mountedDrives.filter { $0.security == nil }.map(\.id))
+        securityLoadingIDs.formUnion(firstFetch)
+        if !firstFetch.isEmpty {
+            // Cap the spinner: after 3 s a still-missing answer shows as "couldn't verify".
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                self?.securityLoadingIDs.subtract(firstFetch)
+            }
+        }
+        for id in ids {
+            var status = SecuritySessionStatus.unknown
+            if let securityProvider,
+               let result = try? await securityProvider.securityStatus(device: id),
+               result.exitCode == 0,
+               let parsed = SecurityStatusParser.parse(result.output) {
+                status = parsed
+            }
+            if let index = mountedDrives.firstIndex(where: { $0.id == id }) {
+                mountedDrives[index].security = status
+            }
+            securityLoadingIDs.remove(id)
         }
     }
 
@@ -298,7 +361,10 @@ public final class MountController: ObservableObject {
                     ? await readOnlyChecker.isAnyNfsMountReadOnly()
                     : false
                 let landedReadOnly = readOnly || (observed?.isReadOnly ?? fallbackReadOnly)
+                // The mount transaction already printed its measured security_* lines.
+                let security = SecurityStatusParser.parse(result.output)
                 if let index = mountedDrives.firstIndex(where: { $0.id == drive.identifier }) {
+                    mountedDrives[index].security = security
                     mountedDrives[index].mountPoint = observed?.mountPoint ?? resolvedMountPoint
                     mountedDrives[index].isReadOnly = landedReadOnly
                     mountedDrives[index].isDirty = landedReadOnly && !readOnly
@@ -309,7 +375,8 @@ public final class MountController: ObservableObject {
                         mountPoint: resolvedMountPoint,
                         isReadOnly: landedReadOnly,
                         isDirty: landedReadOnly && !readOnly,
-                        isVerified: false
+                        isVerified: false,
+                        security: security
                     ))
                     reconciliationWarning = warningMessage(for: snapshot.warningCode ?? "MOUNT_STATE_SOURCE_UNAVAILABLE")
                 }
@@ -385,7 +452,8 @@ public final class MountController: ObservableObject {
                 mountPoint: observed.mountPoint,
                 isReadOnly: observed.isReadOnly ?? prior?.isReadOnly ?? true,
                 isDirty: prior?.isDirty ?? false,
-                isVerified: observed.isReadOnly != nil && snapshot.isAuthoritative
+                isVerified: observed.isReadOnly != nil && snapshot.isAuthoritative,
+                security: prior?.security
             )
         }
 

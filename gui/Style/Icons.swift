@@ -58,19 +58,6 @@ public struct ErrorTriangleGlyph: View {
     }
 }
 
-// MARK: - Small badge checkmark (security indicators)
-
-/// Checkmark used inside the 15x15 circular security-indicator badge.
-public struct ShieldCheckGlyph: View {
-    public var color: Color
-
-    public var body: some View {
-        Image(systemName: "checkmark")
-            .font(.system(size: 7, weight: .bold))
-            .foregroundStyle(color)
-    }
-}
-
 // MARK: - Button glyphs
 
 /// "Open in Finder" button icon.

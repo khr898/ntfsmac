@@ -184,6 +184,11 @@ public struct PopoverContentView: View {
             .onChange(of: mountController.mountedDrives.isEmpty) { isEmpty in
                 driveScanner.hasActiveMounts = !isEmpty
             }
+            .onChange(of: remountController.isRemounting) { remounting in
+                // A remount starts a new session; re-measure instead of showing the old one.
+                guard !remounting else { return }
+                Task { await mountController.refreshSecurity() }
+            }
             .task {
                 await executeStartupHealthPipeline()
             }
@@ -347,14 +352,14 @@ public struct PopoverContentView: View {
 
             if !mountController.mountedDrives.isEmpty {
                 Divider()
-                // Phase 1 (pf/route hardening) is deferrable/non-blocking (PLAN.md) and
-                // `diagnose.sh` doesn't currently surface its state at all
-                // (confirmed by `3-security-indicators`) — `.unknown` for both is the only
-                // honest value available today, never a fabricated `.enforced`.
                 if securityPresentation.isVisible {
+                    let rows = SecurityIndicatorsModel.aggregate(
+                        mountController.mountedDrives,
+                        loading: mountController.securityLoadingIDs
+                    )
                     SecurityIndicatorsView(
-                        isolatedNetwork: .unknown,
-                        vpnBypass: .unknown,
+                        isolatedNetwork: rows.networkIsolated,
+                        pfRulesLoaded: rows.pfRulesLoaded,
                         onHide: { securityPresentation.hide() }
                     )
                 } else {

@@ -39,6 +39,38 @@ public enum TooltipCopy {
         }
     }
 
+    /// Short human hint for a ✗ SECURITY row. Only fixed reason codes reach here; never shows an
+    /// address or interface.
+    public static func securityHint(forReason code: String?) -> String {
+        switch code {
+        case "PF_ANCHOR_MISSING":
+            "The firewall rules for this drive were removed after mounting"
+        case "PF_DISABLED":
+            "The macOS packet filter was turned off after mounting"
+        case "PF_UNAVAILABLE", "PF_ENABLE_FAILED", "PF_LOAD_FAILED", "PF_EVALUATED_PATH_MISSING",
+             "PF_ROOT_INSPECTION_FAILED", "PF_MEASUREMENT_FAILED":
+            "The firewall rules for this drive couldn't be loaded"
+        case "PF_SKIPPED_UNSAFE_MOUNT", "NFS_SOFT_UNPROVEN":
+            "This mount isn't on the protected private link"
+        case "BRIDGE_NOT_FOUND":
+            "The private network link to the drive wasn't found"
+        case "MOUNT_NOT_OBSERVED":
+            "The drive's network mount couldn't be seen"
+        case "VPN_CAPTURED_AFTER_MOUNT", "ROUTE_DRIFTED", "ROUTE_NOT_PRIVATE", "ROUTE_ADD_FAILED",
+             "ROUTE_MEASUREMENT_FAILED":
+            "A VPN is routing drive traffic outside the private link"
+        case "STATE_ENTRY_UNSAFE", "STATE_INVALID":
+            "The recorded security state couldn't be read safely"
+        default:
+            "See Diagnose for details"
+        }
+    }
+
+    /// One line of the per-drive tooltip shown when mounted drives disagree.
+    public static func securityDriveLine(id: String, state: String) -> String {
+        "\(id): \(state)"
+    }
+
     public static func status(for state: MountState) -> String {
         switch state {
         case .idle: "Idle — no supported drive is mounted"

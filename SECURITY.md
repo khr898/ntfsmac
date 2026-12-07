@@ -7,9 +7,10 @@ security-sensitive.
 
 The root mount transaction owns and measures one PF child anchor, PF enable reference, and optional
 exact VPN-bypass route per session before the backend NFS readiness check can complete. The GUI's
-three SECURITY rows remain `unknown` until the transaction's reason-coded evidence is wired into
-that presentation; `unknown` describes the UI evidence boundary, not the absence of lower-layer
-enforcement.
+two SECURITY rows ("Network isolated", "pf firewall rules loaded") show that measured state, re-checked
+live through the helper's read-only `securityStatus` call: a ✓ only for `enforced` (or `notRequired`
+when iCloud Private Relay is deliberately kept), a filled ✗ for `notEnforced`, and an outline ✗ when
+the state couldn't be verified. A VPN that captured the guest route turns "Network isolated" into ✗.
 
 ## Reporting a vulnerability
 
