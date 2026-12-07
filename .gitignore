@@ -34,3 +34,6 @@ DerivedData/
 # graphify knowledge graph — regenerable (`graphify update .`), and this network volume
 # has known fsync/ioctl issues with git-add on its larger files (see build/AUDIT.md).
 graphify-out/
+
+# Local next-version planning workspace (plans/tasks for agents) — never committed
+next_ver/
