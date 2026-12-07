@@ -39,7 +39,7 @@ teardown() {
   run "$SCRIPT" --fs-driver ntfs3 disk2s1
   [ "$status" -eq 0 ]
   run cat "$CALL_LOG"
-  [[ "$output" == *" -t ntfs3"* ]]
+  [[ "$output" == *" -t ntfs3"* ]] || false
   [[ "$output" != *"-o ntfs3"* ]]
 }
 

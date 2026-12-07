@@ -73,12 +73,12 @@ write_guest_versions() {
 @test "healthy: all binaries present, kernel pin matches, no quarantine" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"ntfsmac version: 1.0 (1)"* ]]
-  [[ "$output" == *"architecture: arm64"* ]]
-  [[ "$output" == *"privileged helper: installed"* ]]
-  [[ "$output" == *"kernel pin: match"* ]]
-  [[ "$output" == *"VPN default route: not detected"* ]]
-  [[ "$output" == *"current NFS mount count: 0"* ]]
+  [[ "$output" == *"ntfsmac version: 1.0 (1)"* ]] || false
+  [[ "$output" == *"architecture: arm64"* ]] || false
+  [[ "$output" == *"privileged helper: installed"* ]] || false
+  [[ "$output" == *"kernel pin: match"* ]] || false
+  [[ "$output" == *"VPN default route: not detected"* ]] || false
+  [[ "$output" == *"current NFS mount count: 0"* ]] || false
   [[ "$output" == *"overall: healthy"* ]]
 }
 
@@ -86,7 +86,7 @@ write_guest_versions() {
   rm "$FIXTURE_DIR/vmproxy"
   run "$SCRIPT"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"missing components: vmproxy"* ]]
+  [[ "$output" == *"missing components: vmproxy"* ]] || false
   [[ "$output" == *"overall: degraded"* ]]
 }
 
@@ -107,44 +107,44 @@ write_guest_versions() {
 @test "--json emits well-formed JSON with the expected fields" {
   run "$SCRIPT" --json
   [ "$status" -eq 0 ]
-  [[ "$output" == \{*\} ]]
-  [[ "$output" == *'"diagnostic_schema":5'* ]]
-  [[ "$output" == *'"healthy":true'* ]]
-  [[ "$output" == *'"ntfsmac_version":"1.0"'* ]]
-  [[ "$output" == *'"build_version":"1"'* ]]
-  [[ "$output" == *'"macos_version":"14.5"'* ]]
-  [[ "$output" == *'"architecture":"arm64"'* ]]
-  [[ "$output" == *'"helper_installed":true'* ]]
-  [[ "$output" == *'"kernel_pin":"match"'* ]]
-  [[ "$output" == *'"anylinuxfs_version":"0.18.0"'* ]]
-  [[ "$output" == *'"anylinuxfs_expected_version":"0.18.0"'* ]]
-  [[ "$output" == *'"anylinuxfs_version_status":"match"'* ]]
-  [[ "$output" == *'"anylinuxfs_source_commit":"8aa9ccd6504e64ca26ce769c1623ed1741c6b7d3"'* ]]
-  [[ "$output" == *'"vmproxy_source_version":"0.18.0"'* ]]
-  [[ "$output" == *'"libkrun_version":"1.19.3"'* ]]
-  [[ "$output" == *'"libkrunfw_version":"v6.12.62-rev1"'* ]]
-  [[ "$output" == *'"gvproxy_version":"v0.8.9"'* ]]
-  [[ "$output" == *'"gvproxy_version_status":"match"'* ]]
-  [[ "$output" == *'"vmnet_helper_version":"v0.12.0"'* ]]
-  [[ "$output" == *'"vmnet_helper_version_status":"match"'* ]]
-  [[ "$output" == *'"vmnet_helper_source_commit":"0caef043005c7d9f03422a9914bc9d3d4637dc84"'* ]]
-  [[ "$output" == *'"alpine_runtime_tag":"3.23.5"'* ]]
-  [[ "$output" == *'"alpine_runtime_digest":"sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c"'* ]]
-  [[ "$output" == *'"alpine_runtime_state":"not_initialized"'* ]]
-  [[ "$output" == *'"alpine_installed_cache":"none"'* ]]
-  [[ "$output" == *'"alpine_installed_version":"not_installed"'* ]]
-  [[ "$output" == *'"ntfs_3g_version":"not_installed"'* ]]
-  [[ "$output" == *'"nfs_utils_version":"not_installed"'* ]]
-  [[ "$output" == *'"missing_binaries":0'* ]]
-  [[ "$output" == *'"missing_components":[]'* ]]
-  [[ "$output" == *'"quarantined_binaries":0'* ]]
-  [[ "$output" == *'"quarantined_components":[]'* ]]
-  [[ "$output" == *'"vpn_default_route":false'* ]]
-  [[ "$output" == *'"nfs_mount_count":0'* ]]
-  [[ "$output" == *'"network_helper":"none"'* ]]
-  [[ "$output" == *'"nfs_transport_contract":"inactive"'* ]]
-  [[ "$output" == *'"network_proxy_configured":false'* ]]
-  [[ "$output" == *'"network_proxy_source":"none"'* ]]
+  [[ "$output" == \{*\} ]] || false
+  [[ "$output" == *'"diagnostic_schema":5'* ]] || false
+  [[ "$output" == *'"healthy":true'* ]] || false
+  [[ "$output" == *'"ntfsmac_version":"1.0"'* ]] || false
+  [[ "$output" == *'"build_version":"1"'* ]] || false
+  [[ "$output" == *'"macos_version":"14.5"'* ]] || false
+  [[ "$output" == *'"architecture":"arm64"'* ]] || false
+  [[ "$output" == *'"helper_installed":true'* ]] || false
+  [[ "$output" == *'"kernel_pin":"match"'* ]] || false
+  [[ "$output" == *'"anylinuxfs_version":"0.18.0"'* ]] || false
+  [[ "$output" == *'"anylinuxfs_expected_version":"0.18.0"'* ]] || false
+  [[ "$output" == *'"anylinuxfs_version_status":"match"'* ]] || false
+  [[ "$output" == *'"anylinuxfs_source_commit":"8aa9ccd6504e64ca26ce769c1623ed1741c6b7d3"'* ]] || false
+  [[ "$output" == *'"vmproxy_source_version":"0.18.0"'* ]] || false
+  [[ "$output" == *'"libkrun_version":"1.19.3"'* ]] || false
+  [[ "$output" == *'"libkrunfw_version":"v6.12.62-rev1"'* ]] || false
+  [[ "$output" == *'"gvproxy_version":"v0.8.9"'* ]] || false
+  [[ "$output" == *'"gvproxy_version_status":"match"'* ]] || false
+  [[ "$output" == *'"vmnet_helper_version":"v0.12.0"'* ]] || false
+  [[ "$output" == *'"vmnet_helper_version_status":"match"'* ]] || false
+  [[ "$output" == *'"vmnet_helper_source_commit":"0caef043005c7d9f03422a9914bc9d3d4637dc84"'* ]] || false
+  [[ "$output" == *'"alpine_runtime_tag":"3.23.5"'* ]] || false
+  [[ "$output" == *'"alpine_runtime_digest":"sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c"'* ]] || false
+  [[ "$output" == *'"alpine_runtime_state":"not_initialized"'* ]] || false
+  [[ "$output" == *'"alpine_installed_cache":"none"'* ]] || false
+  [[ "$output" == *'"alpine_installed_version":"not_installed"'* ]] || false
+  [[ "$output" == *'"ntfs_3g_version":"not_installed"'* ]] || false
+  [[ "$output" == *'"nfs_utils_version":"not_installed"'* ]] || false
+  [[ "$output" == *'"missing_binaries":0'* ]] || false
+  [[ "$output" == *'"missing_components":[]'* ]] || false
+  [[ "$output" == *'"quarantined_binaries":0'* ]] || false
+  [[ "$output" == *'"quarantined_components":[]'* ]] || false
+  [[ "$output" == *'"vpn_default_route":false'* ]] || false
+  [[ "$output" == *'"nfs_mount_count":0'* ]] || false
+  [[ "$output" == *'"network_helper":"none"'* ]] || false
+  [[ "$output" == *'"nfs_transport_contract":"inactive"'* ]] || false
+  [[ "$output" == *'"network_proxy_configured":false'* ]] || false
+  [[ "$output" == *'"network_proxy_source":"none"'* ]] || false
   [[ "$output" == *'"network_proxy_url":""'* ]]
 }
 
@@ -161,8 +161,8 @@ write_guest_versions() {
   run "$SCRIPT" --json
 
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"network_helper":"vmnet"'* ]]
-  [[ "$output" == *'"nfs_transport_contract":"expected_vmnet"'* ]]
+  [[ "$output" == *'"network_helper":"vmnet"'* ]] || false
+  [[ "$output" == *'"nfs_transport_contract":"expected_vmnet"'* ]] || false
   [[ "$output" == *'"healthy":true'* ]]
 }
 
@@ -175,8 +175,8 @@ write_guest_versions() {
   run "$SCRIPT" --json
 
   [ "$status" -ne 0 ]
-  [[ "$output" == *'"network_helper":"gvproxy"'* ]]
-  [[ "$output" == *'"nfs_transport_contract":"loopback_proxy"'* ]]
+  [[ "$output" == *'"network_helper":"gvproxy"'* ]] || false
+  [[ "$output" == *'"nfs_transport_contract":"loopback_proxy"'* ]] || false
   [[ "$output" == *'"healthy":false'* ]]
 }
 
@@ -187,8 +187,8 @@ write_guest_versions() {
   run "$SCRIPT" --json
 
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"nfs_mount_count":1'* ]]
-  [[ "$output" == *'"nfs_transport_contract":"inactive"'* ]]
+  [[ "$output" == *'"nfs_mount_count":1'* ]] || false
+  [[ "$output" == *'"nfs_transport_contract":"inactive"'* ]] || false
   [[ "$output" == *'"healthy":true'* ]]
 }
 
@@ -204,7 +204,7 @@ write_guest_versions() {
   run "$SCRIPT" --json
 
   [ "$status" -ne 0 ]
-  [[ "$output" == *'"nfs_transport_contract":"loopback_proxy"'* ]]
+  [[ "$output" == *'"nfs_transport_contract":"loopback_proxy"'* ]] || false
   [[ "$output" == *'"healthy":false'* ]]
 }
 
@@ -221,7 +221,7 @@ write_guest_versions() {
   run "$SCRIPT" --json
 
   [ "$status" -ne 0 ]
-  [[ "$output" == *'"nfs_transport_contract":"loopback_proxy"'* ]]
+  [[ "$output" == *'"nfs_transport_contract":"loopback_proxy"'* ]] || false
   [[ "$output" == *'"healthy":false'* ]]
 }
 
@@ -237,7 +237,7 @@ write_guest_versions() {
   run "$SCRIPT" --json
 
   [ "$status" -ne 0 ]
-  [[ "$output" == *'"nfs_transport_contract":"unverified"'* ]]
+  [[ "$output" == *'"nfs_transport_contract":"unverified"'* ]] || false
   [[ "$output" == *'"healthy":false'* ]]
 }
 
@@ -259,7 +259,7 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   run "$SCRIPT" --json
 
   [ "$status" -ne 0 ]
-  [[ "$output" == *'"nfs_transport_contract":"unverified"'* ]]
+  [[ "$output" == *'"nfs_transport_contract":"unverified"'* ]] || false
   [[ "$output" == *'"healthy":false'* ]]
 }
 
@@ -268,11 +268,11 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   write_guest_versions "$NTFSMAC_RUNTIME_HOME_OVERRIDE/.anylinuxfs/alpine/rootfs" "3.24.1" "2026.2.25-r0" "2.6.4-r6"
   run "$SCRIPT" --json
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"alpine_runtime_state":"migration_available"'* ]]
-  [[ "$output" == *'"alpine_installed_cache":"legacy"'* ]]
-  [[ "$output" == *'"alpine_installed_version":"3.24.1"'* ]]
-  [[ "$output" == *'"ntfs_3g_version":"2026.2.25-r0"'* ]]
-  [[ "$output" == *'"nfs_utils_version":"2.6.4-r6"'* ]]
+  [[ "$output" == *'"alpine_runtime_state":"migration_available"'* ]] || false
+  [[ "$output" == *'"alpine_installed_cache":"legacy"'* ]] || false
+  [[ "$output" == *'"alpine_installed_version":"3.24.1"'* ]] || false
+  [[ "$output" == *'"ntfs_3g_version":"2026.2.25-r0"'* ]] || false
+  [[ "$output" == *'"nfs_utils_version":"2.6.4-r6"'* ]] || false
   [[ "$output" != *"$NTFSMAC_RUNTIME_HOME_OVERRIDE"* ]]
 }
 
@@ -296,10 +296,10 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
 
   run "$SCRIPT" --json
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"alpine_runtime_state":"initialized"'* ]]
-  [[ "$output" == *'"alpine_installed_cache":"pinned"'* ]]
-  [[ "$output" == *'"alpine_installed_version":"3.23.5"'* ]]
-  [[ "$output" == *'"ntfs_3g_version":"2026.2.25-r0"'* ]]
+  [[ "$output" == *'"alpine_runtime_state":"initialized"'* ]] || false
+  [[ "$output" == *'"alpine_installed_cache":"pinned"'* ]] || false
+  [[ "$output" == *'"alpine_installed_version":"3.23.5"'* ]] || false
+  [[ "$output" == *'"ntfs_3g_version":"2026.2.25-r0"'* ]] || false
   [[ "$output" == *'"nfs_utils_version":"2.6.4-r6"'* ]]
 }
 
@@ -308,9 +308,9 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   chmod +x "$FIXTURE_DIR/gvproxy"
   run "$SCRIPT" --json
   [ "$status" -ne 0 ]
-  [[ "$output" == *'"gvproxy_version":"v9.9.9"'* ]]
-  [[ "$output" == *'"gvproxy_expected_version":"v0.8.9"'* ]]
-  [[ "$output" == *'"gvproxy_version_status":"mismatch"'* ]]
+  [[ "$output" == *'"gvproxy_version":"v9.9.9"'* ]] || false
+  [[ "$output" == *'"gvproxy_expected_version":"v0.8.9"'* ]] || false
+  [[ "$output" == *'"gvproxy_version_status":"mismatch"'* ]] || false
   [[ "$output" == *'"healthy":false'* ]]
 }
 
@@ -318,7 +318,7 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   rm "$FIXTURE_DIR/anylinuxfs"
   run "$SCRIPT" --json
   [ "$status" -ne 0 ]
-  [[ "$output" == *'"anylinuxfs_version":"not_installed"'* ]]
+  [[ "$output" == *'"anylinuxfs_version":"not_installed"'* ]] || false
   [[ "$output" == *'"anylinuxfs_version_status":"not_installed"'* ]]
 }
 
@@ -335,9 +335,9 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
 
   run "$SCRIPT" --json
   [ "$status" -ne 0 ]
-  [[ "$output" == *'"alpine_runtime_state":"mismatch"'* ]]
-  [[ "$output" == *'"healthy":false'* ]]
-  [[ "$output" != *"private-unapproved-marker"* ]]
+  [[ "$output" == *'"alpine_runtime_state":"mismatch"'* ]] || false
+  [[ "$output" == *'"healthy":false'* ]] || false
+  [[ "$output" != *"private-unapproved-marker"* ]] || false
   [[ "$output" != *"$base"* ]]
 }
 
@@ -349,18 +349,18 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
 
   run "$SCRIPT" --json
   [ "$status" -ne 0 ]
-  [[ "$output" == *'"missing_components":["vmproxy"]'* ]]
-  [[ "$output" == *'"quarantined_components":["gvproxy"]'* ]]
-  [[ "$output" == *'"vpn_default_route":true'* ]]
-  [[ "$output" == *'"nfs_mount_count":2'* ]]
-  [[ "$output" != *"$FIXTURE_DIR"* ]]
-  [[ "$output" != *'"vpn_interface"'* ]]
-  [[ "$output" != *'"ip_address"'* ]]
-  [[ "$output" != *'"mount_paths"'* ]]
-  [[ "$output" != *'"volume_labels"'* ]]
-  [[ "$output" != *'"username"'* ]]
-  [[ "$output" != *'"serial"'* ]]
-  [[ "$output" != *'"network_interface"'* ]]
+  [[ "$output" == *'"missing_components":["vmproxy"]'* ]] || false
+  [[ "$output" == *'"quarantined_components":["gvproxy"]'* ]] || false
+  [[ "$output" == *'"vpn_default_route":true'* ]] || false
+  [[ "$output" == *'"nfs_mount_count":2'* ]] || false
+  [[ "$output" != *"$FIXTURE_DIR"* ]] || false
+  [[ "$output" != *'"vpn_interface"'* ]] || false
+  [[ "$output" != *'"ip_address"'* ]] || false
+  [[ "$output" != *'"mount_paths"'* ]] || false
+  [[ "$output" != *'"volume_labels"'* ]] || false
+  [[ "$output" != *'"username"'* ]] || false
+  [[ "$output" != *'"serial"'* ]] || false
+  [[ "$output" != *'"network_interface"'* ]] || false
   [[ "$output" != *'"nfs_endpoint"'* ]]
 }
 
@@ -368,7 +368,7 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   export NTFSMAC_MACOS_VERSION_OVERRIDE="14.5"
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"macOS version: 14.5"* ]]
+  [[ "$output" == *"macOS version: 14.5"* ]] || false
   [[ "$output" == *"overall: healthy"* ]]
 }
 
@@ -388,7 +388,7 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
 
   run "$SCRIPT" --json
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"ntfsmac_version":"9.8"'* ]]
+  [[ "$output" == *'"ntfsmac_version":"9.8"'* ]] || false
   [[ "$output" == *'"build_version":"765"'* ]]
 }
 
@@ -396,7 +396,7 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   export NTFSMAC_ARCHITECTURE_OVERRIDE="x86_64"
   run "$SCRIPT"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"architecture: x86_64"* ]]
+  [[ "$output" == *"architecture: x86_64"* ]] || false
   [[ "$output" == *"requires Apple Silicon"* ]]
 }
 
@@ -404,7 +404,7 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   export NTFSMAC_HELPER_PATH_OVERRIDE=""
   run "$SCRIPT" --json
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"helper_installed":false'* ]]
+  [[ "$output" == *'"helper_installed":false'* ]] || false
   [[ "$output" == *'"healthy":true'* ]]
 }
 
@@ -419,14 +419,14 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   export NTFSMAC_LAUNCHCTL_PRINT_DISABLED_OVERRIDE='"com.khr898.ntfsmac.helper" => disabled'
   run "$SCRIPT"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"privileged helper: disabled in launchd"* ]]
-  [[ "$output" == *"re-enable with: sudo launchctl enable system/com.khr898.ntfsmac.helper"* ]]
-  [[ "$output" == *"overall: degraded"* ]]
+  [[ "$output" == *"privileged helper: disabled in launchd"* ]] || false
+  [[ "$output" == *"re-enable with: sudo launchctl enable system/com.khr898.ntfsmac.helper"* ]] || false
+  [[ "$output" == *"overall: degraded"* ]] || false
 
   run "$SCRIPT" --json
   [ "$status" -ne 0 ]
-  [[ "$output" == *'"helper_installed":false'* ]]
-  [[ "$output" == *'"helper_status":"disabled"'* ]]
+  [[ "$output" == *'"helper_installed":false'* ]] || false
+  [[ "$output" == *'"helper_status":"disabled"'* ]] || false
   [[ "$output" == *'"healthy":false'* ]]
 }
 
@@ -434,11 +434,11 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   export NTFSMAC_LAUNCHCTL_PRINT_DISABLED_OVERRIDE=""
   export NTFSMAC_LAUNCHCTL_PRINT_HELPER_OVERRIDE="Could not find service in domain for system"
   run "$SCRIPT"
-  [[ "$output" == *"privileged helper: not registered in launchd"* ]]
-  [[ "$output" == *"register with: sudo launchctl bootstrap system"* ]]
+  [[ "$output" == *"privileged helper: not registered in launchd"* ]] || false
+  [[ "$output" == *"register with: sudo launchctl bootstrap system"* ]] || false
 
   run "$SCRIPT" --json
-  [[ "$output" == *'"helper_installed":false'* ]]
+  [[ "$output" == *'"helper_installed":false'* ]] || false
   [[ "$output" == *'"helper_status":"unregistered"'* ]]
 }
 
@@ -446,8 +446,8 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   export NTFSMAC_MACOS_VERSION_OVERRIDE="12.6"
   run "$SCRIPT"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"macOS version: 12.6"* ]]
-  [[ "$output" == *"unsupported"* ]]
+  [[ "$output" == *"macOS version: 12.6"* ]] || false
+  [[ "$output" == *"unsupported"* ]] || false
   [[ "$output" == *"overall: degraded"* ]]
 }
 
@@ -457,7 +457,7 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   export NTFSMAC_MACOS_VERSION_OVERRIDE=""
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"macOS version: unknown"* ]]
+  [[ "$output" == *"macOS version: unknown"* ]] || false
   [[ "$output" == *"overall: healthy"* ]]
 }
 
@@ -515,8 +515,8 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
 
   run "$custom_prefix/libexec/ntfsmac/commands/diagnose.sh" --json
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"kernel_pin":"match"'* ]]
-  [[ "$output" == *'"alpine_runtime_tag":"3.23.5"'* ]]
+  [[ "$output" == *'"kernel_pin":"match"'* ]] || false
+  [[ "$output" == *'"alpine_runtime_tag":"3.23.5"'* ]] || false
   [[ "$output" == *'"healthy":true'* ]]
 }
 

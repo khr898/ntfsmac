@@ -45,12 +45,12 @@ setup() {
   # present: our trimmed list (nfs-utils provides rpc.nfsd; lvm2 provides /etc/lvm/{archive,
   # backup} that vmproxy's guest init hard-requires, see AUDIT.md's corrected lvm2 entry)
   for pkg in bash blkid cryptsetup lsblk lvm2 mount nfs-utils ntfs-3g squashfs-tools; do
-    [[ "$output" == *"$pkg"* ]]
+    [[ "$output" == *"$pkg"* ]] || false
   done
 
   # absent: every audited-cut package
   for pkg in btrfs-progs mdadm ntfs-3g-progs zfs; do
-    [[ "$output" != *"$pkg"* ]]
+    [[ "$output" != *"$pkg"* ]] || false
   done
 }
 

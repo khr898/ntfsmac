@@ -63,7 +63,7 @@ maybe_skip_no_brew_util_linux() {
   [ "$status" -eq 0 ]
   # Must reference the stage libdir and -lblkid (and transitively -luuid), proving the
   # static resolution path is wired through pkg-config the way libblkid-rs-sys expects.
-  [[ "$output" == *"$STAGE/lib"* ]]
-  [[ "$output" == *"-lblkid"* ]]
+  [[ "$output" == *"$STAGE/lib"* ]] || false
+  [[ "$output" == *"-lblkid"* ]] || false
   [[ "$output" == *"-luuid"* ]]
 }

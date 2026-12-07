@@ -48,10 +48,10 @@ teardown() {
 @test "a measured vmnet soft mount gets an evaluated per-session PF policy" {
   run bash -c "source '$SCRIPT'; security_apply_for_mount disk2s1"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_private_link=enforced reason=PRIVATE_VMNET_SOFT"* ]]
-  [[ "$output" == *"security_vpn_route=notRequired reason=ROUTE_ALREADY_PRIVATE"* ]]
-  [[ "$output" == *"security_pf_policy=enforced reason=PF_EVALUATED"* ]]
-  [[ "$output" == *"security_overall=enforced reason=SECURITY_ENFORCED"* ]]
+  [[ "$output" == *"security_private_link=enforced reason=PRIVATE_VMNET_SOFT"* ]] || false
+  [[ "$output" == *"security_vpn_route=notRequired reason=ROUTE_ALREADY_PRIVATE"* ]] || false
+  [[ "$output" == *"security_pf_policy=enforced reason=PF_EVALUATED"* ]] || false
+  [[ "$output" == *"security_overall=enforced reason=SECURITY_ENFORCED"* ]] || false
   [ -f "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
   run grep -F "anchor=com.apple/ntfsmac-disk2s1" "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
   [ "$status" -eq 0 ]
@@ -72,11 +72,11 @@ teardown() {
     wait \"\$mount_pid\" 2>/dev/null || true
   "
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_prepare=enforced reason=PREMOUNT_TRANSPORT_MEASURED"* ]]
-  [[ "$output" == *"security_prepare_cleanup=enforced reason=PREMOUNT_RESOURCES_RELEASED"* ]]
+  [[ "$output" == *"security_prepare=enforced reason=PREMOUNT_TRANSPORT_MEASURED"* ]] || false
+  [[ "$output" == *"security_prepare_cleanup=enforced reason=PREMOUNT_RESOURCES_RELEASED"* ]] || false
   [ ! -e "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
   run cat "$PFCTL_LOG"
-  [[ "$output" == *"-a com.apple/ntfsmac-disk2s1 -F rules"* ]]
+  [[ "$output" == *"-a com.apple/ntfsmac-disk2s1 -F rules"* ]] || false
   [[ "$output" == *"-X A1B2C3D4"* ]]
 }
 
@@ -95,7 +95,7 @@ STUB
 
   run bash -c "source '$SCRIPT'; security_apply_for_mount disk2s1"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_private_link=enforced reason=PRIVATE_VMNET_SOFT"* ]]
+  [[ "$output" == *"security_private_link=enforced reason=PRIVATE_VMNET_SOFT"* ]] || false
   run grep -F 'interface=bridge100' "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
   [ "$status" -eq 0 ]
 }
@@ -113,8 +113,8 @@ STUB
 
   run bash -c "source '$SCRIPT'; security_apply_for_mount disk2s1"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_private_link=notEnforced reason=BRIDGE_NOT_FOUND"* ]]
-  [[ "$output" == *"security_pf_policy=notEnforced reason=PF_SKIPPED_UNSAFE_MOUNT"* ]]
+  [[ "$output" == *"security_private_link=notEnforced reason=BRIDGE_NOT_FOUND"* ]] || false
+  [[ "$output" == *"security_pf_policy=notEnforced reason=PF_SKIPPED_UNSAFE_MOUNT"* ]] || false
   [ ! -f "$PFCTL_LOG" ]
 }
 
@@ -124,7 +124,7 @@ STUB
 
   run bash -c "source '$SCRIPT'; security_apply_for_mount disk2s1"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_overall=notEnforced reason=STATE_WRITE_FAILED"* ]]
+  [[ "$output" == *"security_overall=notEnforced reason=STATE_WRITE_FAILED"* ]] || false
   [ ! -f "$STUB_DIR/redirected-state/disk2s1.state" ]
 }
 
@@ -135,7 +135,7 @@ STUB
 
   run bash -c "source '$SCRIPT'; security_reconcile"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_reconcile=unknown reason=STATE_DIR_UNSAFE"* ]]
+  [[ "$output" == *"security_reconcile=unknown reason=STATE_DIR_UNSAFE"* ]] || false
   [ -f "$STUB_DIR/redirected-state/disk2s1.state" ]
   [ ! -f "$PFCTL_LOG" ]
 }
@@ -161,7 +161,7 @@ STUB
 
   run bash -c "source '$SCRIPT'; security_reconcile"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"security_reconcile=notEnforced reason=STALE_TEARDOWN_INCOMPLETE"* ]]
+  [[ "$output" == *"security_reconcile=notEnforced reason=STALE_TEARDOWN_INCOMPLETE"* ]] || false
   [ -f "$NTFSMAC_SECURITY_STATE_DIR/not-a-device.state" ]
 }
 
@@ -183,7 +183,7 @@ STUB
 
   run bash -c "source '$SCRIPT'; security_apply_for_mount disk2s1"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_pf_policy=notEnforced reason=PF_MEASUREMENT_FAILED"* ]]
+  [[ "$output" == *"security_pf_policy=notEnforced reason=PF_MEASUREMENT_FAILED"* ]] || false
   [[ "$output" == *"security_overall=notEnforced reason=SECURITY_INCOMPLETE"* ]]
 }
 
@@ -206,7 +206,7 @@ STUB
 
   run bash -c "source '$SCRIPT'; security_apply_for_mount disk2s1"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_pf_policy=notEnforced reason=PF_MEASUREMENT_FAILED_CLEANUP_PENDING"* ]]
+  [[ "$output" == *"security_pf_policy=notEnforced reason=PF_MEASUREMENT_FAILED_CLEANUP_PENDING"* ]] || false
   run grep -F 'pf_token=A1B2C3D4' "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
   [ "$status" -eq 0 ]
 }
@@ -226,16 +226,16 @@ STUB
 
   run bash -c "source '$SCRIPT'; security_apply_for_mount disk2s1"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_pf_policy=notEnforced reason=PF_ENABLE_TOKEN_MISSING_CLEANUP_PENDING"* ]]
+  [[ "$output" == *"security_pf_policy=notEnforced reason=PF_ENABLE_TOKEN_MISSING_CLEANUP_PENDING"* ]] || false
   run grep -F 'pf_token=unavailable' "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
   [ "$status" -eq 0 ]
 
   run bash -c "source '$SCRIPT'; security_teardown_session disk2s1"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"security_teardown=notEnforced reason=TEARDOWN_INCOMPLETE"* ]]
+  [[ "$output" == *"security_teardown=notEnforced reason=TEARDOWN_INCOMPLETE"* ]] || false
   [ -f "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
   run cat "$PFCTL_LOG"
-  [[ "$output" == *"-a com.apple/ntfsmac-disk2s1 -F rules"* ]]
+  [[ "$output" == *"-a com.apple/ntfsmac-disk2s1 -F rules"* ]] || false
   [[ "$output" != *"-X unavailable"* ]]
 }
 
@@ -246,14 +246,14 @@ STUB
 
   run bash -c "source '$SCRIPT'; security_teardown_session disk2s1"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"security_teardown=notEnforced reason=STATE_ENTRY_UNSAFE"* ]]
+  [[ "$output" == *"security_teardown=notEnforced reason=STATE_ENTRY_UNSAFE"* ]] || false
   [ -L "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
   run cat "$STUB_DIR/state-target"
   [ "$output" = "do not touch" ]
 
   run bash -c "source '$SCRIPT'; security_teardown_all"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"security_teardown=notEnforced reason=ALL_TEARDOWN_INCOMPLETE"* ]]
+  [[ "$output" == *"security_teardown=notEnforced reason=ALL_TEARDOWN_INCOMPLETE"* ]] || false
   [ -L "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
 }
 
@@ -268,8 +268,8 @@ STUB
 
   run bash -c "source '$SCRIPT'; security_apply_for_mount disk2s1"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_pf_policy=notEnforced reason=PF_EVALUATED_PATH_MISSING"* ]]
-  [[ "$output" == *"security_overall=notEnforced reason=SECURITY_INCOMPLETE"* ]]
+  [[ "$output" == *"security_pf_policy=notEnforced reason=PF_EVALUATED_PATH_MISSING"* ]] || false
+  [[ "$output" == *"security_overall=notEnforced reason=SECURITY_INCOMPLETE"* ]] || false
   run cat "$PFCTL_LOG"
   [[ "$output" == "-sr" ]]
 }
@@ -294,15 +294,15 @@ STUB
 
   run bash -c "source '$SCRIPT'; security_apply_for_mount disk2s1"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_vpn_route=enforced reason=ROUTE_INSTALLED"* ]]
+  [[ "$output" == *"security_vpn_route=enforced reason=ROUTE_INSTALLED"* ]] || false
   run grep -F "route_owned=1" "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state"
   [ "$status" -eq 0 ]
 
   run bash -c "source '$SCRIPT'; security_teardown_session disk2s1"
   [ "$status" -eq 0 ]
   run cat "$STUB_DIR/route.calls"
-  [[ "$output" == *"add -host 172.27.1.2 -interface bridge100"* ]]
-  [[ "$output" == *"delete -host 172.27.1.2"* ]]
+  [[ "$output" == *"add -host 172.27.1.2 -interface bridge100"* ]] || false
+  [[ "$output" == *"delete -host 172.27.1.2"* ]] || false
   [[ "$output" != *"default"* ]]
 }
 
@@ -312,8 +312,8 @@ STUB
      NFS parameters: vers=3,tcp,hard,intr,nolocks"
   run bash -c "source '$SCRIPT'; security_apply_for_mount disk2s1"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_private_link=notEnforced reason=NFS_SOFT_UNPROVEN"* ]]
-  [[ "$output" == *"security_pf_policy=notEnforced reason=PF_SKIPPED_UNSAFE_MOUNT"* ]]
+  [[ "$output" == *"security_private_link=notEnforced reason=NFS_SOFT_UNPROVEN"* ]] || false
+  [[ "$output" == *"security_pf_policy=notEnforced reason=PF_SKIPPED_UNSAFE_MOUNT"* ]] || false
   [ ! -f "$PFCTL_LOG" ]
 }
 
@@ -337,7 +337,7 @@ STUB
   [ ! -f "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
   [ -f "$NTFSMAC_SECURITY_STATE_DIR/disk3s1.state" ]
   run cat "$PFCTL_LOG"
-  [[ "$output" == *"-a com.apple/ntfsmac-disk2s1 -F rules"* ]]
+  [[ "$output" == *"-a com.apple/ntfsmac-disk2s1 -F rules"* ]] || false
   [[ "$output" != *"-a com.apple/ntfsmac-disk3s1 -F rules"* ]]
 }
 
@@ -355,7 +355,7 @@ STUB
 
   run bash -c "source '$SCRIPT'; security_teardown_session disk2s1"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"security_teardown=notEnforced reason=TEARDOWN_INCOMPLETE"* ]]
+  [[ "$output" == *"security_teardown=notEnforced reason=TEARDOWN_INCOMPLETE"* ]] || false
   [ -f "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
 }
 
@@ -368,7 +368,7 @@ STUB
 
   run bash -c "source '$SCRIPT'; security_reconcile"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_reconcile=unknown reason=STATUS_UNAVAILABLE"* ]]
+  [[ "$output" == *"security_reconcile=unknown reason=STATUS_UNAVAILABLE"* ]] || false
   [ -f "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
   [ ! -f "$PFCTL_LOG" ]
 }
@@ -388,7 +388,7 @@ STUB
 
   run bash -c "source '$SCRIPT'; security_reconcile"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_reconcile=unknown reason=STATUS_UNAVAILABLE"* ]]
+  [[ "$output" == *"security_reconcile=unknown reason=STATUS_UNAVAILABLE"* ]] || false
   [ -f "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
   [ ! -f "$PFCTL_LOG" ]
 }

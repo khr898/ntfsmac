@@ -113,8 +113,8 @@ EOF
 
   run bash "$REPO_ROOT/cli/commands/diagnose.sh" --json
   [ "$status" -eq 1 ] # degraded because fake prefix lacks binaries, but json output is valid
-  [[ "$output" == *'"network_proxy_configured":true'* ]]
-  [[ "$output" == *'"network_proxy_source":"config"'* ]]
+  [[ "$output" == *'"network_proxy_configured":true'* ]] || false
+  [[ "$output" == *'"network_proxy_source":"config"'* ]] || false
   [[ "$output" == *'"network_proxy_url":"http://testuser:***@127.0.0.1:9090"'* ]]
 }
 
@@ -175,8 +175,8 @@ EOF
 
   run cat "$FIXTURE_DIR/userhome/.anylinuxfs/config.toml"
   [ "$status" -eq 0 ]
-  [[ "$output" == *'proxy = "http://new-proxy:9090"'* ]]
-  [[ "$output" != *"old-proxy"* ]]
+  [[ "$output" == *'proxy = "http://new-proxy:9090"'* ]] || false
+  [[ "$output" != *"old-proxy"* ]] || false
   [[ "$output" == *'custom_packages = ["htop", "curl"]'* ]]
 }
 

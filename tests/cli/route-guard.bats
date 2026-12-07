@@ -50,10 +50,10 @@ STUB
 
   run "$REPO_ROOT/cli/lib/route-guard.sh" "172.27.1.2" "bridge100"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_vpn_route=enforced reason=ROUTE_INSTALLED"* ]]
+  [[ "$output" == *"security_vpn_route=enforced reason=ROUTE_INSTALLED"* ]] || false
   run cat "$ROUTE_LOG"
-  [[ "$output" == *"add -host 172.27.1.2 -interface bridge100"* ]]
-  [[ "$output" != *"delete default"* ]]
+  [[ "$output" == *"add -host 172.27.1.2 -interface bridge100"* ]] || false
+  [[ "$output" != *"delete default"* ]] || false
   [[ "$output" != *"change default"* ]]
 }
 
@@ -74,9 +74,9 @@ STUB
 
   run "$REPO_ROOT/cli/lib/route-guard.sh" "172.27.1.2" "bridge100"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"security_vpn_route=enforced reason=ROUTE_INSTALLED"* ]]
+  [[ "$output" == *"security_vpn_route=enforced reason=ROUTE_INSTALLED"* ]] || false
   run cat "$ROUTE_LOG"
-  [[ "$output" == *"add -host 172.27.1.2 -interface bridge100"* ]]
+  [[ "$output" == *"add -host 172.27.1.2 -interface bridge100"* ]] || false
   [[ "$output" != *"default"* ]]
 }
 
@@ -85,7 +85,7 @@ STUB
   export NTFSMAC_DEFAULT_INTERFACE_OVERRIDE="en0"
   run "$REPO_ROOT/cli/lib/route-guard.sh" "172.27.1.2" "bridge100"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"reason=ROUTE_NOT_PRIVATE"* ]]
+  [[ "$output" == *"reason=ROUTE_NOT_PRIVATE"* ]] || false
   [ ! -f "$ROUTE_LOG" ]
 }
 
@@ -111,6 +111,6 @@ STUB
   run remove_vpn_bypass "172.27.1.2" "bridge100"
   [ "$status" -eq 0 ]
   run cat "$ROUTE_LOG"
-  [[ "$output" == *"-n get 172.27.1.2"* ]]
+  [[ "$output" == *"-n get 172.27.1.2"* ]] || false
   [[ "$output" != *"delete -host"* ]]
 }

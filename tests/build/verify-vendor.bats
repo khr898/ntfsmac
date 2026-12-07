@@ -16,8 +16,8 @@ setup() {
 @test "verify-vendor.sh passes: binaries present, arm64/aarch64 correct, kernel pin matches, no quarantine xattr" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"kernel pin OK"* ]]
-  [[ "$output" == *"anylinuxfs runs"* ]]
+  [[ "$output" == *"kernel pin OK"* ]] || false
+  [[ "$output" == *"anylinuxfs runs"* ]] || false
   [[ "$output" == *"all checks passed"* ]]
 }
 

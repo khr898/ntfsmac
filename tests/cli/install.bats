@@ -47,7 +47,7 @@ teardown() {
   [ "$status" -eq 0 ]
   run "$PREFIX_DIR/bin/ntfsmac" diagnose --json
   [ "$status" -eq 0 ]
-  [[ "$output" == *"\"ntfsmac_version\":\"$EXPECTED_RELEASE\""* ]]
+  [[ "$output" == *"\"ntfsmac_version\":\"$EXPECTED_RELEASE\""* ]] || false
   [[ "$output" == *"\"build_version\":\"$EXPECTED_BUILD\""* ]]
 }
 
@@ -103,7 +103,7 @@ STUB
 @test "NTFSMAC_REPO defaults to khr898/ntfsmac (no YOURUSERNAME literal)" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"khr898/ntfsmac"* ]]
+  [[ "$output" == *"khr898/ntfsmac"* ]] || false
   run grep -c "YOURUSERNAME" "$SCRIPT"
   [ "$status" -ne 0 ]
 }
@@ -125,7 +125,7 @@ STUB
   PATH="$stub_dir:$PATH" run "$SCRIPT"
   rm -rf "$stub_dir"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"arm64"* ]]
+  [[ "$output" == *"arm64"* ]] || false
   [ ! -e "$PREFIX_DIR/bin/anylinuxfs" ]
 }
 
@@ -133,8 +133,8 @@ STUB
   run "$SCRIPT"
   [ "$status" -eq 0 ]
   run "$PREFIX_DIR/bin/ntfsmac" diagnose --json
-  [[ "$output" == \{*\} ]]
-  [[ "$output" == *'"diagnostic_schema":5'* ]]
+  [[ "$output" == \{*\} ]] || false
+  [[ "$output" == *'"diagnostic_schema":5'* ]] || false
   [[ "$output" == *"\"ntfsmac_version\":\"$EXPECTED_RELEASE\""* ]]
 }
 
@@ -143,9 +143,9 @@ STUB
   [ "$status" -eq 0 ]
   run "$PREFIX_DIR/bin/ntfsmac" help
   [ "$status" -eq 0 ]
-  [[ "$output" == *"mount "* ]]
-  [[ "$output" == *"unmount "* ]]
-  [[ "$output" == *"diagnose"* ]]
+  [[ "$output" == *"mount "* ]] || false
+  [[ "$output" == *"unmount "* ]] || false
+  [[ "$output" == *"diagnose"* ]] || false
   [[ "$output" == *"uninstall"* ]]
 }
 
@@ -154,7 +154,7 @@ STUB
   [ "$status" -eq 0 ]
   run "$PREFIX_DIR/bin/ntfsmac" help
   [ "$status" -eq 0 ]
-  [[ "$output" == *"NTFS"* ]]
+  [[ "$output" == *"NTFS"* ]] || false
   [[ "$output" == *"ext"* ]]
 }
 
@@ -163,7 +163,7 @@ STUB
   [ "$status" -eq 0 ]
   run "$PREFIX_DIR/bin/ntfsmac"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"commands:"* ]]
+  [[ "$output" == *"commands:"* ]] || false
   run "$PREFIX_DIR/bin/ntfsmac" --help
   [ "$status" -eq 0 ]
   [[ "$output" == *"commands:"* ]]
@@ -174,7 +174,7 @@ STUB
   [ "$status" -eq 0 ]
   run "$PREFIX_DIR/bin/ntfsmac" bogus
   [ "$status" -ne 0 ]
-  [[ "$output" == *"unknown command"* ]]
+  [[ "$output" == *"unknown command"* ]] || false
   [[ "$output" == *"commands:"* ]]
 }
 
@@ -208,7 +208,7 @@ STUB
   PATH="$stub_dir:$PATH" NTFSMAC_TARGET_USER="testuser" NTFSMAC_TARGET_HOME="$fake_home" run "$SCRIPT"
   rm -rf "$stub_dir"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"active NFS mount detected"* ]]
+  [[ "$output" == *"active NFS mount detected"* ]] || false
   [ -d "$fake_home/.anylinuxfs/alpine-old-123" ]
 }
 
@@ -233,6 +233,6 @@ STUB
   NTFSMAC_TARGET_USER="testuser" NTFSMAC_TARGET_HOME="$fake_home" run "$SCRIPT"
   rm -rf "$(dirname "$stub_bin")"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"setting up microVM environment and installing Alpine runtime"* ]]
+  [[ "$output" == *"setting up microVM environment and installing Alpine runtime"* ]] || false
   [[ "$output" == *"environment setup complete — Alpine Linux runtime is ready."* ]]
 }

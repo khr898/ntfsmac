@@ -87,11 +87,11 @@ teardown() {
 
   run codesign -dv "$APP/Contents/Library/LaunchServices/com.khr898.ntfsmac.helper"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Signature=adhoc"* ]]
+  [[ "$output" == *"Signature=adhoc"* ]] || false
 
   run codesign -dv "$APP/Contents/MacOS/ntfsmac-gui"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Signature=adhoc"* ]]
+  [[ "$output" == *"Signature=adhoc"* ]] || false
 
   run codesign -dv "$APP"
   [ "$status" -eq 0 ]

@@ -111,7 +111,7 @@ STUB
 @test "rejects a garbage target instead of faking success (e.g. a mistyped 'help')" {
   run "$SCRIPT" help
   [ "$status" -ne 0 ]
-  [[ "$output" == *"invalid target"* ]]
+  [[ "$output" == *"invalid target"* ]] || false
   [ ! -f "$CALL_LOG" ]
 }
 

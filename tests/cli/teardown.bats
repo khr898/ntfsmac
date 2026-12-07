@@ -54,11 +54,11 @@ STATE
   [ ! -f "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
   [ -f "$NTFSMAC_SECURITY_STATE_DIR/disk3s1.state" ]
   run cat "$PFCTL_LOG"
-  [[ "$output" == *"-a com.apple/ntfsmac-disk2s1 -F rules"* ]]
-  [[ "$output" == *"-X A1B2"* ]]
-  [[ "$output" != *"disk3s1"* ]]
+  [[ "$output" == *"-a com.apple/ntfsmac-disk2s1 -F rules"* ]] || false
+  [[ "$output" == *"-X A1B2"* ]] || false
+  [[ "$output" != *"disk3s1"* ]] || false
   run cat "$ROUTE_LOG"
-  [[ "$output" == *"-n get 172.27.1.2"* ]]
+  [[ "$output" == *"-n get 172.27.1.2"* ]] || false
   [[ "$output" == *"delete -host 172.27.1.2"* ]]
 }
 
@@ -86,7 +86,7 @@ STATE
   [ ! -f "$NTFSMAC_SECURITY_STATE_DIR/disk2s1.state" ]
   [ ! -f "$NTFSMAC_SECURITY_STATE_DIR/disk3s1.state" ]
   run cat "$PFCTL_LOG"
-  [[ "$output" != *"-a com.apple/ntfsmac -F rules"* ]]
+  [[ "$output" != *"-a com.apple/ntfsmac -F rules"* ]] || false
   [[ "$output" != $'-F rules\n-F rules'* ]]
 }
 

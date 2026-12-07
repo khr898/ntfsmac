@@ -50,9 +50,9 @@ teardown() {
   [ "$status" -eq 0 ]
   [ -f "$CALL_LOG" ]
   run cat "$CALL_LOG"
-  [[ "$output" == *"soft"* ]]
-  [[ "$output" != *"hard"* ]]
-  [[ "$output" == *"/dev/disk2s1"* ]]
+  [[ "$output" == *"soft"* ]] || false
+  [[ "$output" != *"hard"* ]] || false
+  [[ "$output" == *"/dev/disk2s1"* ]] || false
   [[ "$output" == *"--net-helper vmnet"* ]]
 }
 
@@ -90,8 +90,8 @@ STUB
   run "$SCRIPT" disk2s1 < /dev/null
   [ "$status" -eq 0 ]
   run cat "$CALL_LOG"
-  [[ "$output" == *"--nfs-options soft,nosuid,nodev"* ]]
-  [[ "$output" != *"--nfs-options soft,ro"* ]]
+  [[ "$output" == *"--nfs-options soft,nosuid,nodev"* ]] || false
+  [[ "$output" != *"--nfs-options soft,ro"* ]] || false
   [[ "$output" != *",ro"* ]]
 }
 
@@ -107,8 +107,8 @@ STUB
   run "$SCRIPT" --bitlocker-credential-stdin disk2s1 <<< "$recovery_key"
   [ "$status" -eq 0 ]
   run cat "$CALL_LOG"
-  [[ "$output" == *"--key-file"* ]]
-  [[ "$output" != *"$recovery_key"* ]]
+  [[ "$output" == *"--key-file"* ]] || false
+  [[ "$output" != *"$recovery_key"* ]] || false
   local key_path="${output##*--key-file }"
   [ ! -e "$key_path" ]
 }
@@ -116,7 +116,7 @@ STUB
 @test "empty BitLocker recovery key is rejected before invoking anylinuxfs" {
   run "$SCRIPT" --bitlocker-credential-stdin disk2s1 <<< ""
   [ "$status" -ne 0 ]
-  [[ "$output" == *"invalid or empty BitLocker password or recovery key"* ]]
+  [[ "$output" == *"invalid or empty BitLocker password or recovery key"* ]] || false
   [ ! -f "$CALL_LOG" ]
 }
 
@@ -144,7 +144,7 @@ STUB
   chmod +x "$STUB_DIR/anylinuxfs"
   run "$SCRIPT" --credential-required-error disk4s1
   [ "$status" -ne 0 ]
-  [[ "$output" == *"BITLOCKER_CREDENTIAL_REQUIRED"* ]]
+  [[ "$output" == *"BITLOCKER_CREDENTIAL_REQUIRED"* ]] || false
   [ ! -f "$CALL_LOG" ]
 }
 
@@ -161,7 +161,7 @@ STUB
   chmod +x "$STUB_DIR/anylinuxfs"
   run "$SCRIPT" --credential-required-error disk4
   [ "$status" -ne 0 ]
-  [[ "$output" == *"BITLOCKER_CREDENTIAL_REQUIRED"* ]]
+  [[ "$output" == *"BITLOCKER_CREDENTIAL_REQUIRED"* ]] || false
   [ ! -f "$CALL_LOG" ]
 }
 
@@ -178,7 +178,7 @@ STUB
   chmod +x "$STUB_DIR/anylinuxfs"
   run "$SCRIPT" --credential-required-error disk4
   [ "$status" -ne 0 ]
-  [[ "$output" == *"BITLOCKER_CREDENTIAL_REQUIRED"* ]]
+  [[ "$output" == *"BITLOCKER_CREDENTIAL_REQUIRED"* ]] || false
   [ ! -f "$CALL_LOG" ]
 }
 
@@ -187,7 +187,7 @@ STUB
   run "$SCRIPT" --bitlocker-credential-stdin disk4 <<< "$recovery_key"
   [ "$status" -eq 0 ]
   run cat "$CALL_LOG"
-  [[ "$output" == *"mount /dev/disk4"* ]]
+  [[ "$output" == *"mount /dev/disk4"* ]] || false
   [[ "$output" == *"--key-file"* ]]
 }
 
@@ -215,7 +215,7 @@ proc.wait(timeout=30)
 os.close(master)
 "
   run cat "$CALL_LOG"
-  [[ "$output" == *"--key-file"* ]]
+  [[ "$output" == *"--key-file"* ]] || false
   [[ "$output" != *"test-interactive-key"* ]]
 }
 
@@ -229,9 +229,9 @@ os.close(master)
   run "$SCRIPT" disk2s1
   [ "$status" -eq 0 ]
   run cat "$CALL_LOG"
-  [[ "$output" == *"rsize=1048576"* ]]
-  [[ "$output" == *"wsize=1048576"* ]]
-  [[ "$output" == *"readahead=16"* ]]
+  [[ "$output" == *"rsize=1048576"* ]] || false
+  [[ "$output" == *"wsize=1048576"* ]] || false
+  [[ "$output" == *"readahead=16"* ]] || false
   # rsize == wsize: macOS mount_nfs warns on a high wsize/rsize ratio ("unexpected readahead
   # RPCs"); keep them equal.
   [[ "$output" == *"rsize=1048576,wsize=1048576"* ]]
@@ -241,9 +241,9 @@ os.close(master)
   run "$SCRIPT" --read-only disk2s1
   [ "$status" -eq 0 ]
   run cat "$CALL_LOG"
-  [[ "$output" == *"--nfs-options soft,ro,"* ]]
-  [[ "$output" == *"rsize=1048576"* ]]
-  [[ "$output" == *"wsize=1048576"* ]]
+  [[ "$output" == *"--nfs-options soft,ro,"* ]] || false
+  [[ "$output" == *"rsize=1048576"* ]] || false
+  [[ "$output" == *"wsize=1048576"* ]] || false
   [[ "$output" == *"readahead=16"* ]]
 }
 

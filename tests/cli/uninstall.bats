@@ -216,6 +216,6 @@ STUB
   chmod +x "$NTFSMAC_PREFIX/libexec/ntfsmac/lib/pf-teardown.sh"
   run "$SCRIPT"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"cleanup could not be proven"* ]]
+  [[ "$output" == *"cleanup could not be proven"* ]] || false
   [ -d "$NTFSMAC_PREFIX" ]
 }
