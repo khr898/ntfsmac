@@ -10,6 +10,7 @@ serial numbers, IP addresses, interface names or usernames.
 | `verify-security-transaction.sh` | the PF/route security transaction for an active mount |
 | `perf-measure.sh` | memory, CPU, process starts, mount latency and throughput for one mount |
 | `throughput-matrix.sh` | one-knob-at-a-time transfer-speed matrix (bench only) |
+| `verify-trim.sh` | a first-booted guest rootfs is pruned, complete and links cleanly (read-only) |
 
 ## perf-measure
 
@@ -70,3 +71,16 @@ Before `async` can be recommended for the opt-in Performance profile:
 4. Plug it back in. Record whether macOS/ntfs-3g reports it dirty, whether `ntfsfix -n` (in the
    guest) or Windows `chkdsk` finds damage beyond the partly written file, and what was lost.
 5. Repeat with the baseline (sync) export for comparison.
+
+## verify-trim
+
+Run as your own user after one mount with a trim build has initialized the guest. It only reads the
+rootfs: the profile marker, every prune target gone, no staging directory left, every binary the
+guest runs present, every library they link resolving (parsed from the ELF files, no VM boot), the
+`!python3-pyc` constraint applied, and the size under a 30 MiB ceiling. It then prints the manual
+drive gate (NTFS with both drivers, ext4, BitLocker, hot-unplug), which must also pass before the
+trim branch merges.
+
+```bash
+tests/live/verify-trim.sh
+```
