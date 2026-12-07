@@ -12,25 +12,25 @@ setup() {
 @test "renders bridge-scoped quick deny rules" {
   run render_pf_anchor "$SUBNET" "$INTERFACE" "$SESSION"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"block drop quick on $INTERFACE"* ]]
-  [[ "$output" == *"block drop quick on $INTERFACE inet6 all"* ]]
-  [[ "$output" != *"block in all"* ]]
+  [[ "$output" == *"block drop quick on $INTERFACE"* ]] || false
+  [[ "$output" == *"block drop quick on $INTERFACE inet6 all"* ]] || false
+  [[ "$output" != *"block in all"* ]] || false
   [[ "$output" != *"block out all"* ]]
 }
 
 @test "renders allow rules scoped to the given subnet only" {
   run render_pf_anchor "$SUBNET" "$INTERFACE" "$SESSION"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"from $SUBNET to $SUBNET"* ]]
-  [[ "$output" == *"port { 2049, 32767 }"* ]]
+  [[ "$output" == *"from $SUBNET to $SUBNET"* ]] || false
+  [[ "$output" == *"port { 2049, 32767 }"* ]] || false
   [[ "$output" == *"label \"ntfsmac-$SESSION-nfs\""* ]]
 }
 
 @test "no unrendered placeholder remains" {
   run render_pf_anchor "$SUBNET" "$INTERFACE" "$SESSION"
   [ "$status" -eq 0 ]
-  [[ "$output" != *"{{SUBNET}}"* ]]
-  [[ "$output" != *"{{INTERFACE}}"* ]]
+  [[ "$output" != *"{{SUBNET}}"* ]] || false
+  [[ "$output" != *"{{INTERFACE}}"* ]] || false
   [[ "$output" != *"{{SESSION}}"* ]]
 }
 
@@ -46,7 +46,7 @@ setup() {
 @test "a different subnet renders with no cross-contamination" {
   run render_pf_anchor "172.28.2.0/30" "bridge101" "disk3s2"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"172.28.2.0/30"* ]]
+  [[ "$output" == *"172.28.2.0/30"* ]] || false
   [[ "$output" != *"172.27.1.0/30"* ]]
 }
 

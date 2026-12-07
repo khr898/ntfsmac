@@ -43,8 +43,8 @@ setup() {
 @test "full build: anylinuxfs + vmproxy compile, cargo test passes for all three crates" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"cargo test — common-utils"* ]]
-  [[ "$output" == *"cargo test — anylinuxfs"* ]]
+  [[ "$output" == *"cargo test — common-utils"* ]] || false
+  [[ "$output" == *"cargo test — anylinuxfs"* ]] || false
   [[ "$output" == *"cargo test — vmproxy"* ]]
 }
 

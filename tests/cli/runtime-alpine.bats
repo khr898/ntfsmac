@@ -31,11 +31,11 @@ make_initialized_cache() {
 }
 
 @test "derives one digest-only pull reference plus tag-aware cache and marker from sources.lock" {
-  [[ "$ALPINE_RUNTIME_REF" == "docker.io/library/alpine@sha256:"* ]]
-  [[ "$ALPINE_RUNTIME_BASE_DIR" == "alpine-${ALPINE_RUNTIME_TAG}-"* ]]
-  [[ "$ALPINE_RUNTIME_VERSION" == *"digest=${ALPINE_RUNTIME_DIGEST}"* ]]
-  [[ "$ALPINE_RUNTIME_VERSION" == *"anylinuxfs="* ]]
-  [[ "$ALPINE_RUNTIME_REF" != *"latest"* ]]
+  [[ "$ALPINE_RUNTIME_REF" == "docker.io/library/alpine@sha256:"* ]] || false
+  [[ "$ALPINE_RUNTIME_BASE_DIR" == "alpine-${ALPINE_RUNTIME_TAG}-"* ]] || false
+  [[ "$ALPINE_RUNTIME_VERSION" == *"digest=${ALPINE_RUNTIME_DIGEST}"* ]] || false
+  [[ "$ALPINE_RUNTIME_VERSION" == *"anylinuxfs="* ]] || false
+  [[ "$ALPINE_RUNTIME_REF" != *"latest"* ]] || false
   [[ "$ALPINE_RUNTIME_REF" != *":${ALPINE_RUNTIME_TAG}@"* ]]
 }
 
@@ -56,7 +56,7 @@ make_initialized_cache() {
   PATH="$failing_tools:$PATH" run runtime_alpine_prepare_cache "$TEST_HOME"
   rm -rf "$failing_tools"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"reusing pinned Alpine"* ]]
+  [[ "$output" == *"reusing pinned Alpine"* ]] || false
   [ "$(runtime_alpine_cache_state "$TEST_HOME")" = "initialized" ]
 }
 
@@ -64,7 +64,7 @@ make_initialized_cache() {
   mkdir -p "$TEST_HOME/.anylinuxfs/alpine/rootfs"
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"legacy Alpine cache detected and preserved"* ]]
+  [[ "$output" == *"legacy Alpine cache detected and preserved"* ]] || false
   [ -d "$TEST_HOME/.anylinuxfs/alpine/rootfs" ]
   [ ! -e "$(runtime_alpine_cache_path "$TEST_HOME")" ]
 }
@@ -77,7 +77,7 @@ make_initialized_cache() {
 
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"preserved the incompatible"* ]]
+  [[ "$output" == *"preserved the incompatible"* ]] || false
   [ ! -e "$base" ]
   compgen -G "${base}.preserved-*" >/dev/null
 }
@@ -90,7 +90,7 @@ make_initialized_cache() {
 
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"interrupted runs can be retried"* ]]
+  [[ "$output" == *"interrupted runs can be retried"* ]] || false
   [ ! -e "$base" ]
   compgen -G "${base}.preserved-*" >/dev/null
 }
@@ -111,7 +111,7 @@ make_initialized_cache() {
   [ -d "$previous_base" ]
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"first run"* ]]
+  [[ "$output" == *"first run"* ]] || false
   [ -d "$previous_base" ]
   [ ! -e "$upgraded_base" ]
 }

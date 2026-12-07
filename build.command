@@ -352,7 +352,7 @@ ensure_rust_toolchain() {
   command -v rustc >/dev/null 2>&1 || fail "rustc is still missing after Rust setup."
   command -v rustup >/dev/null 2>&1 || fail "rustup is required to manage the Linux ARM64 target."
 
-  if ! rustup target list --installed | grep -qx 'aarch64-unknown-linux-musl'; then
+  if ! grep -qx 'aarch64-unknown-linux-musl' < <(rustup target list --installed); then
     warn "Rust target aarch64-unknown-linux-musl is missing."
     if confirm "Install the required Rust target automatically?"; then
       rustup target add aarch64-unknown-linux-musl || fail "The Rust Linux ARM64 target could not be installed."
@@ -412,7 +412,7 @@ package_gui() {
   local app="$DIST_DIR/ntfsmac.app"
   [[ -d "$app" ]] || fail "The expected app bundle is missing: $app"
   codesign --verify --deep --strict --verbose=2 "$app" || fail "The app bundle signature verification failed."
-  file "$app/Contents/MacOS/ntfsmac-gui" | grep -q 'arm64' || fail "The GUI executable is not an arm64 Mach-O binary."
+  grep -q 'arm64' < <(file "$app/Contents/MacOS/ntfsmac-gui") || fail "The GUI executable is not an arm64 Mach-O binary."
   ok "App bundle structure, architecture, and ad-hoc signature verified"
 
   section "DMG packaging"

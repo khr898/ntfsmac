@@ -35,8 +35,8 @@ teardown() {
   [ "$status" -eq 0 ]
   run "$VERIFY_SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"OK — $BIN_DIR/anylinuxfs"* ]]
-  [[ "$output" == *"OK — $BIN_DIR/gvproxy"* ]]
+  [[ "$output" == *"OK — $BIN_DIR/anylinuxfs"* ]] || false
+  [[ "$output" == *"OK — $BIN_DIR/gvproxy"* ]] || false
   [[ "$output" == *"OK — $BIN_DIR/init-rootfs"* ]]
 }
 
@@ -50,10 +50,10 @@ teardown() {
   [ "$status" -eq 0 ]
 
   run codesign -d --entitlements - --xml "$BIN_DIR/anylinuxfs"
-  [[ "$output" == *"com.apple.security.hypervisor"* ]]
+  [[ "$output" == *"com.apple.security.hypervisor"* ]] || false
 
   run codesign -d --entitlements - --xml "$BIN_DIR/init-rootfs"
-  [[ "$output" == *"com.apple.security.hypervisor"* ]]
+  [[ "$output" == *"com.apple.security.hypervisor"* ]] || false
 
   run codesign -d --entitlements - --xml "$BIN_DIR/gvproxy"
   [[ "$output" != *"com.apple.security.hypervisor"* ]]

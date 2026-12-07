@@ -33,7 +33,7 @@ EOF
   rm -f "$STUB_DIR/umoci"
   PATH="$minimal_path" run "$PREFLIGHT"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"umoci"*"FAIL"* ]]
+  [[ "$output" == *"umoci"*"FAIL"* ]] || false
   [[ "$output" == *"preflight: FAILED"* ]]
 }
 

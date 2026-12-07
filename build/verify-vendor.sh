@@ -39,12 +39,12 @@ check_binaries_present() {
 check_host_binaries_arm64() {
   local ok=0
   for bin in anylinuxfs gvproxy init-rootfs; do
-    if ! file "$BIN_DIR/$bin" | grep -q "arm64"; then
+    if ! grep -q "arm64" < <(file "$BIN_DIR/$bin"); then
       fail "$BIN_DIR/$bin is not arm64"
       ok=1
     fi
   done
-  if ! file "$BIN_DIR/vmnet-helper" | grep -q "arm64"; then
+  if ! grep -q "arm64" < <(file "$BIN_DIR/vmnet-helper"); then
     fail "$BIN_DIR/vmnet-helper has no arm64 slice"
     ok=1
   fi
@@ -52,7 +52,7 @@ check_host_binaries_arm64() {
 }
 
 check_guest_vmproxy_aarch64_linux() {
-  if ! file "$BIN_DIR/vmproxy" | grep -q "ARM aarch64"; then
+  if ! grep -q "ARM aarch64" < <(file "$BIN_DIR/vmproxy"); then
     fail "$BIN_DIR/vmproxy is not an aarch64 Linux (guest) executable"
     return 1
   fi

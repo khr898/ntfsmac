@@ -55,7 +55,7 @@ install_runtime_file() {
   fi
   chmod 755 "$staged" || { rm -f "$staged"; return 1; }
   strip_quarantine "$staged"
-  if /usr/bin/file "$staged" | grep -q 'Mach-O'; then
+  if grep -q 'Mach-O' < <(/usr/bin/file "$staged"); then
     verify_signature "$staged" || { rm -f "$staged"; return 1; }
   fi
   /bin/mv -f "$staged" "$destination" || { rm -f "$staged"; return 1; }
@@ -217,7 +217,7 @@ resolve_target_home() {
 
 wipe_anylinuxfs_store() {
   local target_home="${1:-}"
-  if mount -t nfs 2>/dev/null | grep -q .; then
+  if grep -q . < <(mount -t nfs 2>/dev/null); then
     echo "install.sh: WARN — active NFS mount detected; refusing to wipe anylinuxfs store to prevent corruption" >&2
     return 0
   fi

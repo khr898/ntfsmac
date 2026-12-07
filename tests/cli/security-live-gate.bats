@@ -39,11 +39,11 @@ block drop quick label ntfsmac-disk2s1-ingress-block'
 @test "fully measured security session passes without leaking identity" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"PASS — 1 session(s)"* ]]
-  [[ "$output" != *"disk2s1"* ]]
-  [[ "$output" != *"Private"* ]]
-  [[ "$output" != *"172.27.1.2"* ]]
-  [[ "$output" != *"bridge100"* ]]
+  [[ "$output" == *"PASS — 1 session(s)"* ]] || false
+  [[ "$output" != *"disk2s1"* ]] || false
+  [[ "$output" != *"Private"* ]] || false
+  [[ "$output" != *"172.27.1.2"* ]] || false
+  [[ "$output" != *"bridge100"* ]] || false
   [[ "$output" != *"A1B2C3D4"* ]]
 }
 

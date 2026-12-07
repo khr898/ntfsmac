@@ -42,11 +42,11 @@ setup() {
     run "$SCRIPT" "$CANDIDATE_COMMIT"
 
   [ "$status" -eq 0 ]
-  [[ "$output" == *"commit_count=1"* ]]
-  [[ "$output" == *"dependency_files_changed=true"* ]]
-  [[ "$output" == *"local_patch_compatibility=pass"* ]]
-  [[ "$output" == *"repository_mutated=false"* ]]
-  [[ "$output" == *"decision=pending_manual_review"* ]]
+  [[ "$output" == *"commit_count=1"* ]] || false
+  [[ "$output" == *"dependency_files_changed=true"* ]] || false
+  [[ "$output" == *"local_patch_compatibility=pass"* ]] || false
+  [[ "$output" == *"repository_mutated=false"* ]] || false
+  [[ "$output" == *"decision=pending_manual_review"* ]] || false
   [ "$(git -C "$FIXTURE" rev-parse HEAD)" = "$PINNED_COMMIT" ]
   [ -z "$(git -C "$FIXTURE" status --porcelain)" ]
 }

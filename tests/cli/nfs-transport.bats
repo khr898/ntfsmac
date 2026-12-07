@@ -25,10 +25,10 @@ set_nfs_parameters() {
   run "$SCRIPT"
 
   [ "$status" -eq 0 ]
-  [[ "$output" == *"PASS — 1 ntfsmac mount(s)"* ]]
-  [[ "$output" != *"disk6s1"* ]]
-  [[ "$output" != *"PrivateLabel"* ]]
-  [[ "$output" != *"172.27.1.2"* ]]
+  [[ "$output" == *"PASS — 1 ntfsmac mount(s)"* ]] || false
+  [[ "$output" != *"disk6s1"* ]] || false
+  [[ "$output" != *"PrivateLabel"* ]] || false
+  [[ "$output" != *"172.27.1.2"* ]] || false
   [[ "$output" != *"bridge100"* ]]
 }
 

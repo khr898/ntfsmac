@@ -55,14 +55,14 @@ teardown() {
 @test "list_mountable_drives surfaces ext4 partitions alongside NTFS" {
   run list_mountable_drives
   [ "$status" -eq 0 ]
-  [[ "$output" == *"disk2s1"* ]]   # NTFS still present
-  [[ "$output" == *"disk2s2"* ]]   # ext4 now surfaced
+  [[ "$output" == *"disk2s1"* ]] || false   # NTFS still present
+  [[ "$output" == *"disk2s2"* ]] || false   # ext4 now surfaced
   [[ "$output" == *"ext4"* ]]
 }
 
 @test "list_mountable_drives excludes out-of-scope filesystems (btrfs filtered client-side)" {
   run list_mountable_drives
-  [[ "$output" != *"disk2s3"* ]]   # btrfs partition excluded
+  [[ "$output" != *"disk2s3"* ]] || false   # btrfs partition excluded
   # fstype is the 4th tab column; btrfs must not appear as a reported fstype
   ! grep -q $'\tbtrfs$' <<<"$output"
 }
@@ -124,7 +124,7 @@ STUB
   run list_mountable_drives
   [ "$status" -eq 0 ]
   run cat "$CALL_LOG"
-  [[ "$output" == "list" ]]
+  [[ "$output" == "list" ]] || false
   [[ "$output" != *"--microsoft"* ]]
 }
 
@@ -145,7 +145,7 @@ STUB
   chmod +x "$STUB_DIR/anylinuxfs"
   run list_mountable_drives
   [ "$status" -eq 0 ]
-  [[ "$output" == *"disk4s1"* ]]
+  [[ "$output" == *"disk4s1"* ]] || false
   grep -q $'\text'$ <<<"$output"   # fstype column (last) reports generic "ext"
 }
 
@@ -160,8 +160,8 @@ STUB
   chmod +x "$STUB_DIR/anylinuxfs"
   run list_mountable_drives
   [ "$status" -eq 0 ]
-  [[ "$output" == *"disk4s1"* ]]
-  [[ "$output" == *"MyVol"* ]]
+  [[ "$output" == *"disk4s1"* ]] || false
+  [[ "$output" == *"MyVol"* ]] || false
   grep -q $'\text'$ <<<"$output"
 }
 
@@ -219,8 +219,8 @@ STUB
   chmod +x "$STUB_DIR/anylinuxfs"
   run list_mountable_drives
   [ "$status" -eq 0 ]
-  [[ "$output" == *"disk2s1"* ]]   # NTFS still present
-  [[ "$output" != *"disk2s2"* ]]   # exfat partition excluded
+  [[ "$output" == *"disk2s1"* ]] || false   # NTFS still present
+  [[ "$output" != *"disk2s2"* ]] || false   # exfat partition excluded
   ! grep -q $'\texfat$' <<<"$output"
 }
 
@@ -240,7 +240,7 @@ STUB
   run list_mountable_drives
   rm -rf "$test_home"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"disk2s1"* ]]
+  [[ "$output" == *"disk2s1"* ]] || false
   [[ "$output" == *"first run"* ]]
 }
 
@@ -268,8 +268,8 @@ STUB
 
   run list_mountable_drives
   [ "$status" -eq 0 ]
-  [[ "$output" == *"disk2s1"* ]]
-  [[ "$output" == *"interrupted runs can be retried"* ]]
+  [[ "$output" == *"disk2s1"* ]] || false
+  [[ "$output" == *"interrupted runs can be retried"* ]] || false
   [ ! -e "$base" ]
   compgen -G "${base}.preserved-*" >/dev/null
   rm -rf "$test_home"
@@ -305,7 +305,7 @@ STUB
   run list_mountable_drives
   rm -rf "$test_home"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"disk2s1"* ]]
+  [[ "$output" == *"disk2s1"* ]] || false
   [[ "$output" != *"first run"* ]]
 }
 
