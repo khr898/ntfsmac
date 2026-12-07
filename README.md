@@ -197,7 +197,10 @@ without changing the privileged-helper architecture.
 auto-staging pre-install and configure the approved Alpine Linux arm64 runtime upfront, enabling
 drives to mount instantly offline without waiting on a first-mount download. If the cache is ever
 cleared or missing, the runtime initializes automatically on first mount against the approved tag
-and SHA-256 digest pinned in `sources.lock` (~50–150 MB).
+and SHA-256 digest pinned in `sources.lock` (~50–150 MB). Setup upgrades the image's own packages
+and installs current ntfs-3g/nfs-utils from that Alpine branch, so the guest is as patched as the day
+it was set up; re-running the installer rebuilds it with today's package fixes (check the
+`guest ntfs-3g` line of `ntfsmac diagnose`).
 
 **Can't write to an ext volume / `Operation not permitted`.** ext2/3/4 are real
 Unix filesystems with their own ownership bits, so ntfsmac auto-passes

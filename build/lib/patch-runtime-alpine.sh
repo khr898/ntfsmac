@@ -212,6 +212,7 @@ apk --update --no-cache add %s''',
 
 %s
 %s
+apk --update --no-cache upgrade || exit 1
 apk --update --no-cache add %s''',
     ),
     (
