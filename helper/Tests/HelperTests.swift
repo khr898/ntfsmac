@@ -916,3 +916,74 @@ private final class ExitSinkProbe: @unchecked Sendable {
     }
     #expect(granted == false)
 }
+
+// MARK: - securityStatus (read-only, T07)
+
+@Test func securityStatusRejectsInvalidDeviceWithoutRunningAnything() async {
+    let runner = FakeRunner()
+    let service = HelperService(runner: runner, ntfsmacPrefix: "/opt/test-prefix")
+    let (data, error) = await awaitReply { reply in
+        service.securityStatus(device: "disk2s1; pfctl -d", reply: reply)
+    }
+    #expect(data == nil)
+    #expect(error?.hasPrefix("rejected: device") == true)
+    #expect(runner.calls.isEmpty)
+}
+
+@Test func securityStatusRunsOnlyTheStatusScriptWithTheDevice() async throws {
+    let runner = FakeRunner()
+    runner.stubbedResult = CommandResult(output: "security_overall=enforced reason=SECURITY_ENFORCED", exitCode: 0)
+    let service = HelperService(runner: runner, ntfsmacPrefix: "/opt/test-prefix")
+    let (data, error) = await awaitReply { reply in
+        service.securityStatus(device: "disk4s4", reply: reply)
+    }
+    #expect(error == nil)
+    let result = try JSONDecoder().decode(CommandResult.self, from: try #require(data))
+    #expect(result.output == "security_overall=enforced reason=SECURITY_ENFORCED")
+    #expect(runner.calls == [FakeRunner.Call(
+        executablePath: "/opt/test-prefix/libexec/ntfsmac/lib/security-status.sh",
+        arguments: ["disk4s4"]
+    )])
+    #expect(runner.timeouts == [10.0])
+}
+
+/// Blocks inside a mount until released, so a concurrent securityStatus can prove it never waits
+/// on the mutation lock a long mount holds.
+private final class BlockingMountRunner: PrivilegedCommandRunning, @unchecked Sendable {
+    let mountStarted = DispatchSemaphore(value: 0)
+    let releaseMount = DispatchSemaphore(value: 0)
+
+    func run(_ executablePath: String, _ arguments: [String]) -> CommandResult {
+        if arguments.first == "mount" {
+            mountStarted.signal()
+            releaseMount.wait()
+        }
+        return CommandResult(output: "", exitCode: 0)
+    }
+
+    func runPipingStdin(_ input: String, to executablePath: String, _ arguments: [String]) -> CommandResult {
+        CommandResult(output: "", exitCode: 0)
+    }
+}
+
+@Test func securityStatusDoesNotWaitBehindAMountHoldingTheMutationLock() {
+    let runner = BlockingMountRunner()
+    nonisolated(unsafe) let mountService = HelperService(runner: runner, ntfsmacPrefix: "/opt/test-prefix")
+    nonisolated(unsafe) let statusService = HelperService(runner: runner, ntfsmacPrefix: "/opt/test-prefix")
+    let mountDone = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async {
+        mountService.mount(device: "disk4s4", driver: "ntfs-3g", mountPoint: nil, readOnly: false, recoveryKey: nil) { _, _ in }
+        mountDone.signal()
+    }
+    #expect(runner.mountStarted.wait(timeout: .now() + 5) == .success)
+
+    let statusDone = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async {
+        statusService.securityStatus(device: "disk4s4") { _, _ in statusDone.signal() }
+    }
+    let statusResult = statusDone.wait(timeout: .now() + 2)
+    runner.releaseMount.signal()
+    #expect(statusResult == .success)
+    #expect(mountDone.wait(timeout: .now() + 5) == .success)
+    if statusResult != .success { _ = statusDone.wait(timeout: .now() + 5) }
+}

@@ -312,6 +312,11 @@ public struct CommandResult: Codable, Sendable {
 
     /// Tests Full Disk Access (FDA) by attempting to open raw disk device /dev/rdisk0 read-only.
     func checkFDA(reply: @escaping (Bool) -> Void)
+
+    /// Read-only: runs `libexec/ntfsmac/lib/security-status.sh <device>`, which re-verifies the
+    /// root-only per-session state against live PF/route/mount state and prints only fixed
+    /// security_* tokens. `device` is re-validated here. Mutates nothing.
+    func securityStatus(device: String, reply: @escaping (Data?, String?) -> Void)
 }
 
 /// Seam for `HelperService` so unit tests can assert on the exact argv built for a request
@@ -831,6 +836,19 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             combinedOutput = [microsoft.output, linux.output].filter { !$0.isEmpty }.joined(separator: "\n")
         }
         encode(CommandResult(output: combinedOutput, exitCode: exitCode), reply: reply)
+    }
+
+    /// Deliberately does not take `mutationLock`: the status script only reads state and live
+    /// PF/route/mount tables, and the GUI polls it while the popover is open. Holding the lock
+    /// would queue every refresh behind a mount that can take a minute. A status read racing a
+    /// mount just sees the pre- or post-mount state; the next refresh corrects it.
+    public func securityStatus(device: String, reply: @escaping (Data?, String?) -> Void) {
+        guard validateDevice(device) else {
+            reply(nil, "rejected: device \"\(device)\" does not match \(deviceNamePattern)")
+            return
+        }
+        let result = runner.run("\(resolvePrefix())/libexec/ntfsmac/lib/security-status.sh", [device], timeout: 10.0)
+        encode(result, reply: reply)
     }
 
     public func checkFDA(reply: @escaping (Bool) -> Void) {

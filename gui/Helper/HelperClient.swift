@@ -172,6 +172,13 @@ public final class HelperClient: Sendable {
         try await call { proxy, reply in proxy.listDrives(reply: reply) }
     }
 
+    /// Read-only per-session security status. A helper too old to implement this selector fails
+    /// through `call()`'s error handler and throws; callers show `.unknown`, never a crash.
+    public func securityStatus(device: String) async throws -> CommandResult {
+        guard validateDevice(device) else { throw HelperClientError.invalidDevice(device) }
+        return try await call { proxy, reply in proxy.securityStatus(device: device, reply: reply) }
+    }
+
     /// Bare string reply, not a `CommandResult` — `version` never runs a shell command, so
     /// there's no exit code/output to wrap. Same error-handler-rejects-the-continuation wiring
     /// as `call()`, so a stale/unresponsive helper (the exact case this method exists to detect)
