@@ -35,7 +35,7 @@ privilege boundary) — don't re-litigate those in a PR without discussion first
   those docs specify, update the doc in the same PR, don't silently diverge.
 - Every mount/unmount/pf/route control change must keep going through the SMJobBless XPC
   helper — see [`SECURITY.md`](SECURITY.md).
-- Device identifiers must stay validated against `^disk[0-9]+s[0-9]+$` in both CLI and
+- Device identifiers must stay validated against `^disk[0-9]+(s[0-9]+)?$` in both CLI and
   GUI/helper before any shell invocation.
 
 ## Pull requests
