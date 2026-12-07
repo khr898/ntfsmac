@@ -118,6 +118,21 @@ STUB
   [ ! -f "$PFCTL_LOG" ]
 }
 
+@test "an unreadable interface list stays unknown rather than notEnforced" {
+  # Nothing was measured, so this must not claim the link is known to be unprotected.
+  unset NTFSMAC_SECURITY_ROUTE_INTERFACE_OVERRIDE
+  unset NTFSMAC_SECURITY_BRIDGE_INTERFACE_OVERRIDE
+  export NTFSMAC_IFCONFIG_BIN="$STUB_DIR/ifconfig"
+  printf '#!/bin/bash\nexit 1\n' > "$NTFSMAC_IFCONFIG_BIN"
+  chmod +x "$NTFSMAC_IFCONFIG_BIN"
+
+  run bash -c "source '$SCRIPT'; security_apply_for_mount disk2s1"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"security_private_link=unknown reason=PRIVATE_LINK_UNRESOLVED"* ]] || false
+  [[ "$output" == *"security_overall=unknown"* ]] || false
+  [ ! -f "$PFCTL_LOG" ]
+}
+
 @test "state writer refuses a symlinked runtime directory" {
   mkdir -p "$STUB_DIR/redirected-state"
   ln -s "$STUB_DIR/redirected-state" "$NTFSMAC_SECURITY_STATE_DIR"

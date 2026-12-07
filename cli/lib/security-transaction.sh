@@ -170,11 +170,14 @@ security_resolve_host() {
   printf '%s\n' "$resolved"
 }
 
+# security_bridge_interface <subnet> — prints the bridge holding <subnet> as an exact /30.
+# Returns 1 when the interfaces were read but none matches (measured: no private link),
+# 2 when ifconfig itself failed (unmeasured).
 security_bridge_interface() {
   local subnet="$1" interface ifconfig_output
   interface="${NTFSMAC_SECURITY_BRIDGE_INTERFACE_OVERRIDE-${NTFSMAC_SECURITY_ROUTE_INTERFACE_OVERRIDE-}}"
   if [[ -z "$interface" ]]; then
-    ifconfig_output="$("$SECURITY_IFCONFIG_BIN" 2>/dev/null)" || return 1
+    ifconfig_output="$("$SECURITY_IFCONFIG_BIN" 2>/dev/null)" || return 2
     interface="$(awk -v wanted="$subnet" '
       /^[^[:space:]]/ {
         interface = $1
@@ -555,9 +558,20 @@ security_apply_for_mount() {
   host="${source%%:*}"
   endpoint="$(security_resolve_host "$host")" || endpoint=""
   subnet="$(security_subnet_for_ip "$endpoint")" || subnet=""
-  interface="$(security_bridge_interface "$subnet")" || interface=""
+  local bridge_status=0
+  interface="$(security_bridge_interface "$subnet")" || { bridge_status=$?; interface=""; }
 
-  if [[ -n "$mount_point" && -n "$source" && -n "$endpoint" && -n "$interface" && -n "$subnet" ]]; then
+  if [[ -n "$mount_point" && -n "$source" && -n "$endpoint" && -n "$subnet" && -z "$interface" \
+    && "$bridge_status" -eq 1 ]]; then
+    # Interfaces were read and no bridge carries the endpoint's /30: the link is measured and
+    # not private. Report notEnforced (not unknown) and skip PF/route, as for an unsafe mount.
+    private_state="notEnforced"
+    private_reason="BRIDGE_NOT_FOUND"
+    route_state="unknown"
+    route_reason="ROUTE_SKIPPED_UNSAFE_MOUNT"
+    pf_state="notEnforced"
+    pf_reason="PF_SKIPPED_UNSAFE_MOUNT"
+  elif [[ -n "$mount_point" && -n "$source" && -n "$endpoint" && -n "$interface" && -n "$subnet" ]]; then
     if security_mount_is_soft "$source" "$mount_point"; then
       private_state="enforced"
       private_reason="PRIVATE_VMNET_SOFT"
