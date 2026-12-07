@@ -184,3 +184,48 @@ EOF
   [ "$status" -eq 0 ]
   [ "$output" = "$TEST_HOME" ]
 }
+
+make_superseded_caches() {
+  local parent="$TEST_HOME/.anylinuxfs"
+  mkdir -p "$parent/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb/rootfs" \
+           "$parent/alpine-3.23.5-aaaaaaaaaaaa-bbbbbbbbbbbb-gcccccccc/rootfs" \
+           "$parent/${ALPINE_RUNTIME_BASE_DIR}.preserved-20261201T101010Z/rootfs" \
+           "$parent/alpine/rootfs" "$parent/alpine-notes" "$TEST_HOME/elsewhere"
+  ln -s "$TEST_HOME/elsewhere" "$parent/alpine-3.23.3-aaaaaaaaaaaa-bbbbbbbbbbbb"
+}
+
+@test "a verified cache removes only superseded ntfsmac caches, never upstream's or a symlink" {
+  make_initialized_cache
+  make_superseded_caches
+  runtime_alpine_vm_running() { return 1; }
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"removed 3 superseded Alpine runtime cache(s)"* ]] || false
+  local parent="$TEST_HOME/.anylinuxfs"
+  [ ! -e "$parent/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb" ]
+  [ ! -e "$parent/alpine-3.23.5-aaaaaaaaaaaa-bbbbbbbbbbbb-gcccccccc" ]
+  [ ! -e "$parent/${ALPINE_RUNTIME_BASE_DIR}.preserved-20261201T101010Z" ]
+  [ -d "$(runtime_alpine_cache_path "$TEST_HOME")/rootfs" ]
+  [ -d "$parent/alpine/rootfs" ] && [ -d "$parent/alpine-notes" ]
+  [ -L "$parent/alpine-3.23.3-aaaaaaaaaaaa-bbbbbbbbbbbb" ] && [ -d "$TEST_HOME/elsewhere" ]
+  [[ "$output" != *"$TEST_HOME"* ]] || false
+}
+
+@test "no cache is removed while any VM runs" {
+  make_initialized_cache
+  make_superseded_caches
+  runtime_alpine_vm_running() { return 0; }
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"removed"* ]] || false
+  [ -d "$TEST_HOME/.anylinuxfs/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb" ]
+}
+
+@test "nothing is removed until the new cache is verified complete" {
+  make_superseded_caches
+  runtime_alpine_vm_running() { return 1; }
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -eq 0 ]
+  [ -d "$TEST_HOME/.anylinuxfs/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb" ]
+  [ -d "$TEST_HOME/.anylinuxfs/alpine-3.23.5-aaaaaaaaaaaa-bbbbbbbbbbbb-gcccccccc" ]
+}

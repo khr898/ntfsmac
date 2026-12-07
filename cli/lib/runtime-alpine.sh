@@ -169,8 +169,41 @@ runtime_alpine_preserve_cache() {
   echo "mount: preserved the incompatible Alpine runtime cache; a fresh pinned cache will be initialized side-by-side" >&2
 }
 
-# Prepares only the application-owned cache immediately before a mount. Existing caches are moved,
-# never removed. New/legacy caches are left untouched until anylinuxfs performs the related mount
+# True while any anylinuxfs VM (or one of its helpers) runs: an older cache may still back it.
+runtime_alpine_vm_running() {
+  pgrep -x anylinuxfs >/dev/null 2>&1 || pgrep -x vmnet-helper >/dev/null 2>&1
+}
+
+# Removes guest caches this one supersedes: older ntfsmac-versioned caches and preserved copies.
+# Runs only after the current cache is verified complete, and never while a VM runs. Touches only
+# real directories directly in ~/.anylinuxfs whose names match ntfsmac's versioned pattern; the
+# plain "alpine" cache (upstream anylinuxfs's default) and everything else are left alone.
+runtime_alpine_cleanup_superseded() {
+  local runtime_home="$1" parent current entry name removed=0
+  parent="$runtime_home/.anylinuxfs"
+  current="$ALPINE_RUNTIME_BASE_DIR"
+  [[ -d "$parent" && ! -L "$parent" ]] || return 0
+  if runtime_alpine_vm_running; then
+    return 0
+  fi
+  for entry in "$parent"/alpine-*; do
+    name="${entry##*/}"
+    [[ "$name" == "$current" ]] && continue
+    [[ -d "$entry" && ! -L "$entry" ]] || continue
+    [[ "$name" =~ ^alpine-[A-Za-z0-9._-]+-[0-9a-f]{12}-[0-9a-f]{12}(-g[0-9a-f]{8})?(\.preserved-[0-9]{8}T[0-9]{6}Z(-[0-9]+)?)?$ ]] || continue
+    if rm -rf -- "$entry"; then
+      removed=$((removed + 1))
+    fi
+  done
+  if (( removed > 0 )); then
+    echo "mount: removed $removed superseded Alpine runtime cache(s)" >&2
+  fi
+  return 0
+}
+
+# Prepares only the application-owned cache immediately before a mount. An incompatible cache is
+# moved aside, never overwritten; superseded caches are removed only once the current one is verified
+# complete and no VM runs (runtime_alpine_cleanup_superseded). New/legacy caches are left untouched until anylinuxfs performs the related mount
 # initialization, so merely installing, diagnosing, or opening Settings never forces a download.
 runtime_alpine_prepare_cache() {
   local runtime_home="${1:-}" state base
@@ -183,6 +216,7 @@ runtime_alpine_prepare_cache() {
   case "$state" in
     initialized)
       echo "mount: reusing pinned Alpine runtime ${ALPINE_RUNTIME_TAG} (${ALPINE_RUNTIME_DIGEST})" >&2
+      runtime_alpine_cleanup_superseded "$runtime_home" || true
       ;;
     not_initialized)
       echo "mount: first run — downloading and initializing pinned Alpine ${ALPINE_RUNTIME_TAG} (one-time, ~1-2 min)..." >&2
