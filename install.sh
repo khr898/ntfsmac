@@ -232,31 +232,71 @@ wipe_anylinuxfs_store() {
   return 0
 }
 
+# True when running as root. NTFSMAC_INSTALL_ASSUME_ROOT=1 is a test seam that can only make the
+# script *stricter* (extra checks, writes dropped to the target user); sudo's env_reset strips it.
+install_is_root() {
+  [[ $EUID -eq 0 || "${NTFSMAC_INSTALL_ASSUME_ROOT:-}" == "1" ]]
+}
+
+# valid_proxy_url <url> — scheme://[user[:pass]@]host[:port][/], nothing else (audit F3). The value
+# ends up in config.toml and proxy env vars; rejecting quotes, pipes, spaces, `$`, backticks and
+# newlines up front means no later consumer has to be careful with it.
+valid_proxy_url() {
+  local re='^(https?|socks5h?)://([A-Za-z0-9._~%-]+(:[A-Za-z0-9._~%-]*)?@)?[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$'
+  [[ "${1:-}" =~ $re ]]
+}
+
+# _write_proxy_config <conf_dir> <proxy_url> — self-contained (no other install.sh functions) so it
+# can run under `sudo -u <user> bash -c "$(declare -f _write_proxy_config) ..."`. Refuses symlinks,
+# writes a temp file in the same directory and renames it into place.
+_write_proxy_config() {
+  local conf_dir="$1" proxy_url="$2"
+  local conf_file="$conf_dir/config.toml" tmp
+  if [[ -L "$conf_dir" || -L "$conf_file" ]]; then
+    echo "install.sh: refusing to write proxy config — $conf_dir or $conf_file is a symlink" >&2
+    return 1
+  fi
+  mkdir -p "$conf_dir" || return 1
+  tmp="$(mktemp "$conf_dir/config.toml.XXXXXX")" || return 1
+  if [[ -f "$conf_file" ]]; then
+    # Drop every proxy line inside [network] and put the new one right under the header; other
+    # sections (e.g. [alpine] proxy) are left untouched. No [network] section → append one.
+    awk -v p="$proxy_url" '
+      /^[[:space:]]*\[/ {
+        in_net = ($0 ~ /^[[:space:]]*\[network\]/)
+        print
+        if (in_net && !done) { print "proxy = \"" p "\""; done = 1 }
+        next
+      }
+      in_net && /^[[:space:]]*proxy[[:space:]]*=/ { next }
+      { print }
+      END { if (!done) { print ""; print "[network]"; print "proxy = \"" p "\"" } }
+    ' "$conf_file" > "$tmp" || { rm -f "$tmp"; return 1; }
+  else
+    printf '[network]\nproxy = "%s"\n' "$proxy_url" > "$tmp" || { rm -f "$tmp"; return 1; }
+  fi
+  chmod 644 "$tmp" && mv -f "$tmp" "$conf_file" || { rm -f "$tmp"; return 1; }
+}
+
+# save_proxy_to_config <target_home> <proxy_url> [target_user] — as root, the write happens as the
+# target user, so nothing in their home ever becomes root-owned and no symlink they plant can
+# redirect a root write (audit F2/F3).
 save_proxy_to_config() {
   local target_home="${1:-}"
   local proxy_url="${2:-}"
+  local target_user="${3:-}"
   [[ -z "$target_home" || -z "$proxy_url" ]] && return 0
+  if ! valid_proxy_url "$proxy_url"; then
+    echo "install.sh: HARD-STOP — invalid proxy URL (expected scheme://[user[:pass]@]host[:port])" >&2
+    return 1
+  fi
 
   local conf_dir="$target_home/.anylinuxfs"
-  local conf_file="$conf_dir/config.toml"
-  mkdir -p "$conf_dir"
-
-  if [[ ! -f "$conf_file" ]]; then
-    printf '[network]\nproxy = "%s"\n' "$proxy_url" > "$conf_file"
+  if install_is_root && [[ -n "$target_user" && "$target_user" != "root" ]]; then
+    sudo -u "$target_user" /bin/bash -c "$(declare -f _write_proxy_config); _write_proxy_config \"\$1\" \"\$2\"" \
+      _ "$conf_dir" "$proxy_url"
   else
-    if grep -q '^[[:space:]]*\[network\]' "$conf_file"; then
-      if grep -q '^[[:space:]]*proxy[[:space:]]*=' "$conf_file"; then
-        sed -i '' -e "s|^[[:space:]]*proxy[[:space:]]*=.*|proxy = \"$proxy_url\"|" "$conf_file" 2>/dev/null || \
-        sed -i -e "s|^[[:space:]]*proxy[[:space:]]*=.*|proxy = \"$proxy_url\"|" "$conf_file"
-      else
-        awk -v p="$proxy_url" '
-          /^[[:space:]]*\[network\]/ { print; print "proxy = \"" p "\""; next }
-          { print }
-        ' "$conf_file" > "$conf_file.tmp" && mv "$conf_file.tmp" "$conf_file"
-      fi
-    else
-      printf '\n[network]\nproxy = "%s"\n' "$proxy_url" >> "$conf_file"
-    fi
+    _write_proxy_config "$conf_dir" "$proxy_url"
   fi
 }
 
@@ -325,9 +365,9 @@ setup_alpine_environment() {
     fi
   fi
 
-  if [[ -n "$target_home" && -d "$target_home/.anylinuxfs" ]]; then
-    chown -R "$target_user" "$target_home/.anylinuxfs" 2>/dev/null || true
-  fi
+  # No `chown -R` of ~/.anylinuxfs here (audit F2): that tree is user-writable, and macOS lets a
+  # user hardlink root-owned files into it, so a root recursive chown would hand those files to
+  # the user. `anylinuxfs init` above already runs as the target user, so its output is theirs.
 
   echo "install.sh: environment setup complete — Alpine Linux runtime is ready."
 }
@@ -371,6 +411,11 @@ main() {
     i=$((i + 1))
   done
 
+  if [[ -n "$cli_proxy" ]] && ! valid_proxy_url "$cli_proxy"; then
+    echo "install.sh: HARD-STOP — invalid proxy URL (expected scheme://[user[:pass]@]host[:port]); nothing installed" >&2
+    exit 1
+  fi
+
   refuse_non_arm64 || exit 1
   install_binaries || exit 1
   install_cli || exit 1
@@ -389,10 +434,8 @@ main() {
   target_home="$(resolve_target_home "$target_user")"
 
   if [[ -n "$cli_proxy" ]]; then
-    save_proxy_to_config "$target_home" "$cli_proxy"
-    if [[ -n "$target_user" && "$target_user" != "root" ]]; then
-      chown -R "$target_user" "$target_home/.anylinuxfs" 2>/dev/null || true
-    fi
+    save_proxy_to_config "$target_home" "$cli_proxy" "$target_user" || \
+      echo "install.sh: WARN — proxy not saved to config.toml" >&2
   fi
 
   wipe_anylinuxfs_store "$target_home"
