@@ -19,14 +19,15 @@ source "$SCRIPT_DIR/../lib/interactive-select.sh"
 source "$SCRIPT_DIR/../lib/security-transaction.sh"
 
 usage() {
-  echo "usage: mount.sh [--fs-driver ntfs-3g|ntfs3] [--read-only] [--ignore-permissions] [--preserve-private-relay] [--bitlocker-credential-stdin] <device> [mount_point]" >&2
+  echo "usage: mount.sh [--fs-driver ntfs-3g|ntfs3] [--read-only] [--ignore-permissions] [--performance] [--preserve-private-relay] [--bitlocker-credential-stdin] <device> [mount_point]" >&2
+  echo "  --performance  opt-in: async NFS export (faster writes; unplugging without ejecting can lose recent writes)" >&2
 }
 
 # Runs one mount with a credential read from stdin. A subshell scopes the EXIT/signal trap, so
 # the credential is fed directly through an anonymous process-substitution pipe descriptor without
 # ever touching physical disk storage.
 run_mount_with_stdin_credential() (
-  local device="$1" fs_driver="${2:-}" mount_point="${3:-}" read_only="${4:-}" ignore_perms="${5:-}"
+  local device="$1" fs_driver="${2:-}" mount_point="${3:-}" read_only="${4:-}" ignore_perms="${5:-}" profile="${6:-}"
   local recovery_key=""
   IFS= read -r recovery_key || true
   if [[ -z "$recovery_key" || ${#recovery_key} -gt 256 || "$recovery_key" == *$'\n'* || "$recovery_key" == *$'\r'* ]]; then
@@ -37,7 +38,7 @@ run_mount_with_stdin_credential() (
   # Keep the credential in memory through an anonymous pipe (no plaintext written to disk).
   exec 9< <(printf '%s' "$recovery_key") || return 1
   unset recovery_key
-  run_anylinuxfs_mount "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms" "/dev/fd/9"
+  run_anylinuxfs_mount "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms" "/dev/fd/9" "$profile"
   local result=$?
   exec 9<&-
   return "$result"
@@ -64,6 +65,8 @@ cmd_mount() {
   security_reconcile >/dev/null || true
 
   local fs_driver="" device="" mount_point="" read_only="" ignore_perms="" recovery_key_stdin="" credential_required_error=""
+  # Only the --performance flag sets this; there is deliberately no environment switch on a root path.
+  local profile="balanced"
   local -a positional=()
 
   while [[ $# -gt 0 ]]; do
@@ -91,6 +94,10 @@ cmd_mount() {
         ;;
       --preserve-private-relay)
         export NTFSMAC_PRESERVE_PRIVATE_RELAY="1"
+        shift
+        ;;
+      --performance)
+        profile="performance"
         shift
         ;;
       # Internal-safe credential channel used by the GUI helper and CLI automation. The BitLocker
@@ -195,6 +202,15 @@ cmd_mount() {
     return 1
   fi
 
+  if [[ "$profile" == "performance" ]]; then
+    if [[ -n "$read_only" ]]; then
+      echo "mount: performance mode has no effect on a read-only mount" >&2
+      profile="balanced"
+    else
+      echo "mount: performance mode — writes are acknowledged before reaching the disk; always eject before unplugging." >&2
+    fi
+  fi
+
   # The unprivileged GUI scan cannot always distinguish BitLocker from the generic GPT
   # "Microsoft Basic Data" type. Re-probe here as root and return a machine-readable result
   # before starting the VM when the GUI supplied no credential.
@@ -220,9 +236,10 @@ cmd_mount() {
   fi
 
   if [[ -n "$recovery_key_stdin" ]]; then
-    if run_mount_with_stdin_credential "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms"; then
+    if run_mount_with_stdin_credential "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms" "$profile"; then
       security_apply_for_mount "$device" || \
         echo "security_overall=unknown reason=SECURITY_TRANSACTION_FAILED" >&2
+      echo "mount: profile=$profile"
       echo "mount: $device mounted"
       return 0
     fi
@@ -268,10 +285,11 @@ cmd_mount() {
       local entered_key=""
       read -s -r -p "Enter BitLocker password or recovery key for $device: " entered_key
       echo "" >&2
-      if printf '%s\n' "$entered_key" | run_mount_with_stdin_credential "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms"; then
+      if printf '%s\n' "$entered_key" | run_mount_with_stdin_credential "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms" "$profile"; then
         unset entered_key
         security_apply_for_mount "$device" || \
           echo "security_overall=unknown reason=SECURITY_TRANSACTION_FAILED" >&2
+        echo "mount: profile=$profile"
         echo "mount: $device mounted"
         return 0
       fi
@@ -281,12 +299,13 @@ cmd_mount() {
     fi
   fi
 
-  if run_anylinuxfs_mount "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms"; then
+  if run_anylinuxfs_mount "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms" "" "$profile"; then
     # anylinuxfs currently owns private-link creation and the host NFS mount as one operation, so
     # Option A applies/measures protection immediately after the kernel mount but before this
     # wrapper publishes "mounted". A failed proof remains visible and never becomes a green state.
     security_apply_for_mount "$device" || \
       echo "security_overall=unknown reason=SECURITY_TRANSACTION_FAILED" >&2
+    echo "mount: profile=$profile"
     echo "mount: $device mounted"
     return 0
   fi
