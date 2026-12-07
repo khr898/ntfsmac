@@ -54,7 +54,9 @@ cmd_mount() {
   # produces; sudo's own prompt/failure handling covers a wrong password or a Ctrl-C.
   # Transparent to the GUI: its privileged helper already runs as root, so this never fires.
   if [[ $EUID -ne 0 && "${NTFSMAC_SKIP_ROOT_CHECK:-}" != "1" ]]; then
-    exec sudo "$0" "$@"
+    # `-k` with a command: ignore any cached sudo timestamp and don't create one (T12c), so
+    # every privileged ntfsmac command prompts and the terminal keeps no 5-minute sudo window.
+    exec sudo -k "$0" "$@"
   fi
 
   # Recover only stale protection records before allocating another session. An unavailable

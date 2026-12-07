@@ -27,13 +27,13 @@ let package = Package(
             name: "HelperShared",
             path: "helper",
             exclude: ["main.swift", "Info.plist", "launchd.plist", "Tests"],
-            sources: ["HelperProtocol.swift", "GeneratedCLIManifest.swift", "SecurityStatus.swift", "OperationAuthorization.swift"]
+            sources: ["HelperProtocol.swift", "GeneratedCLIManifest.swift", "SecurityStatus.swift", "OperationAuthorization.swift", "IdleExit.swift"]
         ),
         .executableTarget(
             name: "ntfsmac-helper",
             dependencies: ["HelperShared"],
             path: "helper",
-            exclude: ["HelperProtocol.swift", "GeneratedCLIManifest.swift", "SecurityStatus.swift", "OperationAuthorization.swift", "Info.plist", "launchd.plist", "Tests"],
+            exclude: ["HelperProtocol.swift", "GeneratedCLIManifest.swift", "SecurityStatus.swift", "OperationAuthorization.swift", "IdleExit.swift", "Info.plist", "launchd.plist", "Tests"],
             sources: ["main.swift"],
             // SMJobBless reads a raw (non-.app-bundled) helper tool's identity straight out of
             // its Mach-O sections, not from a plist file sitting next to it on disk — these two

@@ -21,7 +21,7 @@ public enum HelperClientError: Error {
 /// without an `@unchecked Sendable` escape hatch.
 @MainActor
 public final class HelperClient: Sendable {
-    // `nonisolated(unsafe)`: all access goes through `currentConnection()` or the invalidation
+    // `nonisolated(unsafe)`: all access goes through `checkOutConnection()`/`checkIn` or the invalidation
     // handler, both guarded by `connectionLock`.
     //
     // The connection is intentionally lazy. Creating/resuming it in `init` races first-run
@@ -31,6 +31,7 @@ public final class HelperClient: Sendable {
     // at the first privileged request removes that race; an invalidated connection is still
     // rebuilt on the following call.
     private nonisolated(unsafe) var connection: NSXPCConnection?
+    private nonisolated(unsafe) var callsInFlight = 0
     private let connectionLock = NSLock()
     private let machServiceName: String
     private let connectionFactory: @Sendable (String) -> NSXPCConnection
@@ -99,9 +100,14 @@ public final class HelperClient: Sendable {
 
     // `connectionLock`-guarded so construction and invalidation cannot race over which connection
     // is current. Nothing is created until the first actual helper request.
-    private nonisolated func currentConnection() -> NSXPCConnection {
+    //
+    // T12c: the connection is shared by overlapping calls but dropped as soon as none is in
+    // flight, so the on-demand root helper sees it close and can exit when idle (launchd
+    // relaunches it on the next call). Every `checkOutConnection()` is paired with `checkIn`.
+    private nonisolated func checkOutConnection() -> NSXPCConnection {
         connectionLock.lock()
         defer { connectionLock.unlock() }
+        callsInFlight += 1
         if let connection {
             return connection
         }
@@ -109,6 +115,18 @@ public final class HelperClient: Sendable {
         connection = newConnection
         wireInvalidationHandler(on: newConnection)
         return newConnection
+    }
+
+    private nonisolated func checkIn(_ used: NSXPCConnection) {
+        connectionLock.lock()
+        callsInFlight -= 1
+        var idle: NSXPCConnection?
+        if callsInFlight == 0, connection === used {
+            connection = nil
+            idle = used
+        }
+        connectionLock.unlock()
+        idle?.invalidate()
     }
 
     // `nonisolated`: NSXPCConnection invokes both this and the error handler below from its own
@@ -136,8 +154,10 @@ public final class HelperClient: Sendable {
     // the error handler to reject the same continuation the reply block resolves is safe (no
     // double-resume) and turns every silent hang into a real thrown error.
     private nonisolated func call(_ body: @escaping @Sendable (HelperXPCProtocol, @escaping @Sendable (Data?, String?) -> Void) -> Void) async throws -> CommandResult {
-        try await withCheckedThrowingContinuation { continuation in
-            guard let proxy = currentConnection().remoteObjectProxyWithErrorHandler({ error in
+        let connection = checkOutConnection()
+        defer { checkIn(connection) }
+        return try await withCheckedThrowingContinuation { continuation in
+            guard let proxy = connection.remoteObjectProxyWithErrorHandler({ error in
                 continuation.resume(throwing: HelperClientError.helper(error.localizedDescription))
             }) as? HelperXPCProtocol else {
                 continuation.resume(throwing: HelperClientError.proxyUnavailable)
@@ -252,8 +272,10 @@ public final class HelperClient: Sendable {
     /// callback actually fires off-main (confirmed live: this exact omission SIGTRAP'd
     /// `PopoverStateRenderTests`, which constructs `CLIAutoStager`/`HelperClient` for real).
     public nonisolated func version() async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
-            guard let proxy = currentConnection().remoteObjectProxyWithErrorHandler({ error in
+        let connection = checkOutConnection()
+        defer { checkIn(connection) }
+        return try await withCheckedThrowingContinuation { continuation in
+            guard let proxy = connection.remoteObjectProxyWithErrorHandler({ error in
                 continuation.resume(throwing: HelperClientError.helper(error.localizedDescription))
             }) as? HelperXPCProtocol else {
                 continuation.resume(throwing: HelperClientError.proxyUnavailable)
@@ -270,8 +292,10 @@ public final class HelperClient: Sendable {
     }
 
     public nonisolated func checkFDA() async throws -> Bool {
-        try await withCheckedThrowingContinuation { continuation in
-            guard let proxy = currentConnection().remoteObjectProxyWithErrorHandler({ error in
+        let connection = checkOutConnection()
+        defer { checkIn(connection) }
+        return try await withCheckedThrowingContinuation { continuation in
+            guard let proxy = connection.remoteObjectProxyWithErrorHandler({ error in
                 continuation.resume(throwing: HelperClientError.helper(error.localizedDescription))
             }) as? HelperXPCProtocol else {
                 continuation.resume(throwing: HelperClientError.proxyUnavailable)

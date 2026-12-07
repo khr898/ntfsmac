@@ -32,11 +32,17 @@ final class HelperListenerDelegate: NSObject, NSXPCListenerDelegate {
             return false
         }
         connection.exportedInterface = makeHelperXPCInterface()
-        connection.exportedObject = HelperService(runner: RealCommandRunner())
+        connection.exportedObject = HelperService(runner: IdleTrackingRunner(base: RealCommandRunner(), tracker: idleTracker))
+        idleTracker.connectionOpened()
+        connection.invalidationHandler = { idleTracker.connectionClosed() }
         connection.resume()
         return true
     }
 }
+
+// T12c: no resident root process. Exit 15 s after the last connection closes with no privileged
+// command running; launchd relaunches the helper on the next connection.
+let idleTracker = HelperIdleTracker(idleSeconds: 15) { exit(0) }
 
 // Define (or repair) the per-operation authorization rights before accepting any caller.
 OperationRights.configureAll()

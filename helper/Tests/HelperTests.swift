@@ -1282,3 +1282,84 @@ private func policy(info: ClientCodeInfo?,
     let info = SystemClientCodeInspector().inspect(auditToken: token, expectedIdentifier: "com.khr898.ntfsmac")
     #expect(info?.signatureValid != true)
 }
+
+// MARK: - T12c: idle exit
+
+final class IdleFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fired = 0
+    func fire() { lock.lock(); fired += 1; lock.unlock() }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return fired }
+}
+
+@Test func idleTrackerFiresWhenNeverConnected() async throws {
+    let flag = IdleFlag()
+    let tracker = HelperIdleTracker(idleSeconds: 0.05) { flag.fire() }
+    try await Task.sleep(nanoseconds: 200_000_000)
+    #expect(flag.count == 1)
+    _ = tracker
+}
+
+@Test func idleTrackerWaitsWhileConnectionOpenThenFiresAfterClose() async throws {
+    let flag = IdleFlag()
+    let tracker = HelperIdleTracker(idleSeconds: 0.05) { flag.fire() }
+    tracker.connectionOpened()
+    try await Task.sleep(nanoseconds: 200_000_000)
+    #expect(flag.count == 0)
+    tracker.connectionClosed()
+    try await Task.sleep(nanoseconds: 200_000_000)
+    #expect(flag.count == 1)
+}
+
+@Test func idleTrackerNeverFiresWhileWorkRunsAfterConnectionCloses() async throws {
+    let flag = IdleFlag()
+    let tracker = HelperIdleTracker(idleSeconds: 0.05) { flag.fire() }
+    tracker.connectionOpened()
+    tracker.workStarted()
+    tracker.connectionClosed()
+    try await Task.sleep(nanoseconds: 200_000_000)
+    #expect(flag.count == 0)
+    tracker.workFinished()
+    try await Task.sleep(nanoseconds: 200_000_000)
+    #expect(flag.count == 1)
+}
+
+@Test func idleTrackerActivityRestartsTheCountdown() async throws {
+    let flag = IdleFlag()
+    let tracker = HelperIdleTracker(idleSeconds: 0.3) { flag.fire() }
+    try await Task.sleep(nanoseconds: 200_000_000)
+    tracker.connectionOpened()
+    tracker.connectionClosed()
+    try await Task.sleep(nanoseconds: 200_000_000)
+    #expect(flag.count == 0)
+    try await Task.sleep(nanoseconds: 300_000_000)
+    #expect(flag.count == 1)
+}
+
+@Test func idleTrackingRunnerMarksBusyForTheWholeCommand() async throws {
+    let flag = IdleFlag()
+    let tracker = HelperIdleTracker(idleSeconds: 0.05) { flag.fire() }
+    tracker.connectionOpened()
+    tracker.connectionClosed()
+    let slow = SlowRunner(flag: flag)
+    let result = IdleTrackingRunner(base: slow, tracker: tracker).run("/bin/true", [])
+    #expect(result.exitCode == 0)
+    #expect(slow.firesSeenAtEndOfRun == 0)
+    try await Task.sleep(nanoseconds: 200_000_000)
+    #expect(flag.count == 1)
+}
+
+/// Sleeps 4x the idle interval inside `run` and records whether idle fired meanwhile.
+final class SlowRunner: PrivilegedCommandRunning, @unchecked Sendable {
+    let flag: IdleFlag
+    private(set) var firesSeenAtEndOfRun = -1
+    init(flag: IdleFlag) { self.flag = flag }
+    func run(_ executablePath: String, _ arguments: [String]) -> CommandResult {
+        Thread.sleep(forTimeInterval: 0.2)
+        firesSeenAtEndOfRun = flag.count
+        return CommandResult(output: "", exitCode: 0)
+    }
+    func runPipingStdin(_ input: String, to executablePath: String, _ arguments: [String]) -> CommandResult {
+        run(executablePath, arguments)
+    }
+}

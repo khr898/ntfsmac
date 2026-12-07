@@ -156,7 +156,9 @@ cmd_uninstall() {
   # keeps ~/.anylinuxfs/logs removal pointed at the real user's home once this re-execs as
   # root, not root's own.
   if [[ $EUID -ne 0 && "${NTFSMAC_SKIP_ROOT_CHECK:-}" != "1" ]]; then
-    exec sudo "$0" "$@"
+    # `-k` with a command: ignore any cached sudo timestamp and don't create one (T12c), so
+    # every privileged ntfsmac command prompts and the terminal keeps no 5-minute sudo window.
+    exec sudo -k "$0" "$@"
   fi
 
   local force="" keep_cache=""

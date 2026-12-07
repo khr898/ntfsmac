@@ -35,7 +35,9 @@ cmd_unmount() {
   # flushing the PF child anchor, removing host routes, and clearing /var/run state)
   # has root privileges. Mirrors mount.sh and uninstall.sh.
   if [[ $EUID -ne 0 && "${NTFSMAC_SKIP_ROOT_CHECK:-}" != "1" ]]; then
-    exec sudo "$0" "$@"
+    # `-k` with a command: ignore any cached sudo timestamp and don't create one (T12c), so
+    # every privileged ntfsmac command prompts and the terminal keeps no 5-minute sudo window.
+    exec sudo -k "$0" "$@"
   fi
 
   if [[ -z "$ANYLINUXFS_BIN" ]]; then

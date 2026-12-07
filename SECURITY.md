@@ -56,7 +56,8 @@ time isn't SLA-backed, but security reports get priority over feature work.
   | CLI `ntfsmac mount` / `unmount` / `uninstall` | every time (`sudo -k`, no cached sudo session) |
 
   A way to make the helper mount, unmount, stage, remove or uninstall without a fresh admin
-  approval is a valid, high-priority report.
+  approval is a valid, high-priority report. The helper doesn't stay resident: it exits 15 s after
+  its last connection closes with nothing running, and launchd starts it again on demand.
 - **Homebrew CLI trust model:** `sudo ntfsmac mount` from the Homebrew tap runs scripts and
   binaries out of `/opt/homebrew/Cellar/ntfsmac/…`, which belongs to the user who installed
   Homebrew. That user — or anything running as them — can change what root executes there; this is

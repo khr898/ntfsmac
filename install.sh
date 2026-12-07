@@ -423,7 +423,7 @@ main() {
   # Self-elevate to root: the privileged helper and system rely on root:wheel ownership and
   # strict non-writability for security. Only tests opt out via NTFSMAC_SKIP_ROOT_CHECK=1.
   if [[ "${NTFSMAC_SKIP_ROOT_CHECK:-}" != "1" && $EUID -ne 0 ]]; then
-    exec sudo \
+    exec sudo -k \
       HTTP_PROXY="${HTTP_PROXY:-}" \
       HTTPS_PROXY="${HTTPS_PROXY:-}" \
       ALL_PROXY="${ALL_PROXY:-}" \
