@@ -79,6 +79,7 @@ public final class HelperUninstaller: ObservableObject {
 
             UserDefaults.standard.removeObject(forKey: "com.khr898.ntfsmac.hasShownInitialFDAPrompt")
             UserDefaults.standard.removeObject(forKey: "com.khr898.ntfsmac.settings.preservePrivateRelay")
+            UserDefaults.standard.removeObject(forKey: "com.khr898.ntfsmac.settings.performanceMode")
             onUninstallComplete?()
         } catch {
             state = .failed(MountController.describe(error))

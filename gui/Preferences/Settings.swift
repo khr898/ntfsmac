@@ -77,6 +77,13 @@ public final class Settings: ObservableObject {
             defaults.set(preservePrivateRelay, forKey: Keys.preservePrivateRelay)
         }
     }
+    /// Opt-in performance profile for new mounts (T20). Passed to the helper as an explicit XPC
+    /// argument on each mount; the helper never reads it from here.
+    @Published public var performanceMode: Bool {
+        didSet {
+            defaults.set(performanceMode, forKey: Keys.performanceMode)
+        }
+    }
     @Published public var proxyMode: ProxyMode {
         didSet {
             defaults.set(proxyMode.rawValue, forKey: Keys.proxyMode)
@@ -120,6 +127,7 @@ public final class Settings: ObservableObject {
         defaults.set(initialValue, forKey: Keys.launchAtLogin)
 
         preservePrivateRelay = defaults.object(forKey: Keys.preservePrivateRelay) as? Bool ?? Defaults.preservePrivateRelay
+        performanceMode = defaults.object(forKey: Keys.performanceMode) as? Bool ?? Defaults.performanceMode
 
         if let rawMode = defaults.string(forKey: Keys.proxyMode), let mode = ProxyMode(rawValue: rawMode) {
             proxyMode = mode
@@ -356,6 +364,7 @@ public final class Settings: ObservableObject {
     public enum Defaults {
         public static let launchAtLogin = false
         public static let preservePrivateRelay = false
+        public static let performanceMode = false
         public static let proxyMode = ProxyMode.direct
         public static let customProxyURL = ""
     }
@@ -363,6 +372,7 @@ public final class Settings: ObservableObject {
     private enum Keys {
         static let launchAtLogin = "com.khr898.ntfsmac.settings.launchAtLogin"
         static let preservePrivateRelay = "com.khr898.ntfsmac.settings.preservePrivateRelay"
+        static let performanceMode = "com.khr898.ntfsmac.settings.performanceMode"
         static let proxyMode = "com.khr898.ntfsmac.settings.proxyMode"
         static let customProxyURL = "com.khr898.ntfsmac.settings.customProxyURL"
     }

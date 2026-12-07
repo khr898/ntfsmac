@@ -200,3 +200,16 @@ private func waitForLaunchAtLoginUpdate(_ settings: Settings) async {
     #expect(reloaded.preservePrivateRelay)
 }
 
+
+@MainActor
+@Test func performanceModeDefaultsToOffAndPersists() {
+    let defaults = makeIsolatedDefaults(#function)
+    let settings = Settings(defaults: defaults, loginService: FakeLoginService())
+
+    #expect(!settings.performanceMode)
+    settings.performanceMode = true
+    #expect(defaults.bool(forKey: "com.khr898.ntfsmac.settings.performanceMode"))
+
+    let reloaded = Settings(defaults: defaults, loginService: FakeLoginService())
+    #expect(reloaded.performanceMode)
+}

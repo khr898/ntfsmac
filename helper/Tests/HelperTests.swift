@@ -145,7 +145,7 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     let runner = FakeRunner()
     let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1; rm -rf /", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
+        service.mount(device: "disk2s1; rm -rf /", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, performance: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error == "rejected: device \"disk2s1; rm -rf /\" does not match \(deviceNamePattern)")
@@ -156,7 +156,7 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     let runner = FakeRunner()
     let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: "ext4", mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
+        service.mount(device: "disk2s1", driver: "ext4", mountPoint: nil, readOnly: false, performance: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error == "rejected: unknown driver \"ext4\"")
@@ -167,7 +167,7 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     let runner = FakeRunner()
     let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: "/Volumes/Data\"; rm -rf /; #", readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: "/Volumes/Data\"; rm -rf /; #", readOnly: false, performance: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error != nil)
@@ -178,7 +178,7 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     let runner = FakeRunner()
     let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: "/etc/passwd", readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: "/etc/passwd", readOnly: false, performance: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error != nil)
@@ -189,7 +189,7 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     let runner = FakeRunner()
     let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3.rawValue, mountPoint: "/Volumes/Data", readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3.rawValue, mountPoint: "/Volumes/Data", readOnly: false, performance: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -202,7 +202,7 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     let runner = FakeRunner()
     let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: true, recoveryKey: nil, authorization: testAuth(), reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: true, performance: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -216,7 +216,7 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     let runner = FakeRunner()
     let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk4s1", driver: FsDriver.ext.rawValue, mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
+        service.mount(device: "disk4s1", driver: FsDriver.ext.rawValue, mountPoint: nil, readOnly: false, performance: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -228,7 +228,7 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     let runner = FakeRunner()
     let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk4s1", driver: FsDriver.ext.rawValue, mountPoint: "/Volumes/Ext", readOnly: true, recoveryKey: nil, authorization: testAuth(), reply: reply)
+        service.mount(device: "disk4s1", driver: FsDriver.ext.rawValue, mountPoint: "/Volumes/Ext", readOnly: true, performance: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -240,7 +240,7 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     let runner = FakeRunner()
     let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (_, _) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, performance: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(runner.calls[0].arguments == ["mount", "disk2s1", "--fs-driver", "ntfs-3g", "--credential-required-error"])
 }
@@ -250,7 +250,7 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let key = "111111-222222-333333-444444-555555-666666-777777-888888"
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: key, authorization: testAuth(), reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, performance: false, recoveryKey: key, authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -263,20 +263,20 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     let runner = FakeRunner()
     let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data1, error1) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: "", authorization: testAuth(), reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, performance: false, recoveryKey: "", authorization: testAuth(), reply: reply)
     }
     #expect(data1 == nil)
     #expect(error1 == "rejected: invalid BitLocker password or recovery key")
 
     let (data2, error2) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: "password\ninjection", authorization: testAuth(), reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, performance: false, recoveryKey: "password\ninjection", authorization: testAuth(), reply: reply)
     }
     #expect(data2 == nil)
     #expect(error2 == "rejected: invalid BitLocker password or recovery key")
 
     let longKey = String(repeating: "a", count: 257)
     let (data3, error3) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: longKey, authorization: testAuth(), reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, performance: false, recoveryKey: longKey, authorization: testAuth(), reply: reply)
     }
     #expect(data3 == nil)
     #expect(error3 == "rejected: invalid BitLocker password or recovery key")
@@ -440,7 +440,7 @@ private final class UnknownSecurityCleanupRunner: PrivilegedCommandRunning {
     let runner = FakeRunner()
     let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, ntfsmacPrefix: homebrewOptPrefix)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, performance: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -985,7 +985,7 @@ private final class BlockingMountRunner: PrivilegedCommandRunning, @unchecked Se
     nonisolated(unsafe) let statusService = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, ntfsmacPrefix: "/opt/test-prefix")
     let mountDone = DispatchSemaphore(value: 0)
     DispatchQueue.global().async {
-        mountService.mount(device: "disk4s4", driver: "ntfs-3g", mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: testAuth()) { _, _ in }
+        mountService.mount(device: "disk4s4", driver: "ntfs-3g", mountPoint: nil, readOnly: false, performance: false, recoveryKey: nil, authorization: testAuth()) { _, _ in }
         mountDone.signal()
     }
     #expect(runner.mountStarted.wait(timeout: .now() + 5) == .success)
@@ -1040,7 +1040,7 @@ private func reply(_ body: (@escaping (Data?, String?) -> Void) -> Void) -> (dat
 /// Calls every mutating method once with `auth` (valid inputs) and returns each error string.
 private func callEveryMutatingMethod(_ service: HelperService, auth: Data) -> [String: String?] {
     var errors: [String: String?] = [:]
-    errors["mount"] = reply { service.mount(device: "disk2s1", driver: "ntfs-3g", mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: auth, reply: $0) }.error
+    errors["mount"] = reply { service.mount(device: "disk2s1", driver: "ntfs-3g", mountPoint: nil, readOnly: false, performance: false, recoveryKey: nil, authorization: auth, reply: $0) }.error
     errors["unmount"] = reply { service.unmount(target: "disk2s1", authorization: auth, reply: $0) }.error
     errors["unmountAll"] = reply { service.unmountAll(targets: ["disk2s1"], authorization: auth, reply: $0) }.error
     errors["teardown"] = reply { service.teardown(sessionID: nil, authorization: auth, reply: $0) }.error
@@ -1071,7 +1071,7 @@ private func callEveryMutatingMethod(_ service: HelperService, auth: Data) -> [S
     let runner = FakeRunner()
     let service = HelperService(authorizer: ScopedAuthorizer(grants: [auth: [.unmount]]), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, ntfsmacPrefix: "/opt/test-prefix")
 
-    let mount = reply { service.mount(device: "disk2s1", driver: "ntfs-3g", mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: auth, reply: $0) }
+    let mount = reply { service.mount(device: "disk2s1", driver: "ntfs-3g", mountPoint: nil, readOnly: false, performance: false, recoveryKey: nil, authorization: auth, reply: $0) }
     #expect(mount.error == "rejected: not authorized for mount")
     let remove = reply { service.removeDependencies(authorization: auth, reply: $0) }
     #expect(remove.error == "rejected: not authorized for remove")
@@ -1362,4 +1362,28 @@ final class SlowRunner: PrivilegedCommandRunning, @unchecked Sendable {
     func runPipingStdin(_ input: String, to executablePath: String, _ arguments: [String]) -> CommandResult {
         run(executablePath, arguments)
     }
+}
+
+@Test func mountAppendsPerformanceFlagOnlyWhenRequested() async {
+    let runner = FakeRunner()
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
+    _ = await awaitReply { reply in
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, performance: true, recoveryKey: nil, authorization: testAuth(), reply: reply)
+    }
+    _ = await awaitReply { reply in
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, performance: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
+    }
+    #expect(runner.calls[0].arguments == ["mount", "disk2s1", "--fs-driver", "ntfs-3g", "--performance", "--credential-required-error"])
+    #expect(!runner.calls[1].arguments.contains("--performance"))
+}
+
+@Test func mountValidatesDeviceBeforeHonouringPerformance() async {
+    let runner = FakeRunner()
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
+    let (data, error) = await awaitReply { reply in
+        service.mount(device: "disk2s1; rm -rf /", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, performance: true, recoveryKey: nil, authorization: testAuth(), reply: reply)
+    }
+    #expect(data == nil)
+    #expect(error?.contains("rejected") == true)
+    #expect(runner.calls.isEmpty)
 }

@@ -10,6 +10,7 @@ public struct DriveRow: View {
     public let drive: Drive
     public let isMounted: Bool
     public let isDirty: Bool
+    public let isPerformance: Bool
     public let onMount: () -> Void
     public let onUnmount: () -> Void
     public let onMountAnyway: (() -> Void)?
@@ -18,6 +19,7 @@ public struct DriveRow: View {
         drive: Drive,
         isMounted: Bool = false,
         isDirty: Bool = false,
+        isPerformance: Bool = false,
         onMount: @escaping () -> Void = {},
         onUnmount: @escaping () -> Void = {},
         onMountAnyway: (() -> Void)? = nil
@@ -25,6 +27,7 @@ public struct DriveRow: View {
         self.drive = drive
         self.isMounted = isMounted
         self.isDirty = isDirty
+        self.isPerformance = isPerformance
         self.onMount = onMount
         self.onUnmount = onUnmount
         self.onMountAnyway = onMountAnyway
@@ -54,6 +57,13 @@ public struct DriveRow: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                if isMounted && isPerformance {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .help(TooltipCopy.text(for: .performanceBadge))
+                        .accessibilityLabel("Performance mode")
+                }
                 Text(drive.size)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)

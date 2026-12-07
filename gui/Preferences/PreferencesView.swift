@@ -203,6 +203,19 @@ public struct PreferencesView: View {
 
             Divider()
 
+            row("Performance mode", "Faster writes, eject before unplugging. Applies to the next mount") {
+                Toggle(
+                    "Performance mode",
+                    isOn: $settings.performanceMode
+                )
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .help(TooltipCopy.text(for: .performanceMode))
+                .accessibilityLabel("Performance mode")
+            }
+
+            Divider()
+
             row("Network Proxy", networkProxySubtitle) {
                 Picker("Network Proxy", selection: $settings.proxyMode) {
                     Text("Direct").tag(ProxyMode.direct)

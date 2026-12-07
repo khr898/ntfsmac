@@ -21,7 +21,7 @@ private let sampleDrive = Drive(identifier: "disk4s2", fsType: "ntfs", label: "M
 private final class FakeHelper: HelperMounting, MountSnapshotProviding {
     var mountResult: Result<CommandResult, Error> = .success(CommandResult(output: "mounted", exitCode: 0))
     private var mounted: [String: ObservedMount] = [:]
-    func mount(device: String, driver: FsDriver, mountPoint: String?, readOnly: Bool, recoveryKey: String?) async throws -> CommandResult {
+    func mount(device: String, driver: FsDriver, mountPoint: String?, readOnly: Bool, performance: Bool, recoveryKey: String?) async throws -> CommandResult {
         let result = try mountResult.get()
         if result.exitCode == 0 {
             mounted[device] = ObservedMount(

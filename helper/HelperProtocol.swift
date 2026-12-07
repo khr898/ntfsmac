@@ -257,7 +257,10 @@ public struct CommandResult: Codable, Sendable {
     /// anylinuxfs/ntfs-3g have no mode-request flag of their own (confirmed: no `force`/mode
     /// field on `MountCmd` in the vendored `cli.rs`; ntfs-3g's own dirty-journal check is the
     /// only thing that can *also* force read-only, independent of this flag).
-    func mount(device: String, driver: String, mountPoint: String?, readOnly: Bool, recoveryKey: String?, authorization: Data, reply: @escaping (Data?, String?) -> Void)
+    /// `performance`: appends `--performance` (the CLI's opt-in async-export profile, T19/T20). A
+    /// plain Bool, never a free-form string, and passed explicitly: the helper never reads the
+    /// user's preferences for it.
+    func mount(device: String, driver: String, mountPoint: String?, readOnly: Bool, performance: Bool, recoveryKey: String?, authorization: Data, reply: @escaping (Data?, String?) -> Void)
 
     /// `target` is re-validated against `isValidUnmountTarget` inside the helper.
     func unmount(target: String, authorization: Data, reply: @escaping (Data?, String?) -> Void)
@@ -625,7 +628,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         reply(data, nil)
     }
 
-    public func mount(device: String, driver: String, mountPoint: String?, readOnly: Bool, recoveryKey: String?, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
+    public func mount(device: String, driver: String, mountPoint: String?, readOnly: Bool, performance: Bool, recoveryKey: String?, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
         guard authorize(.mount, authorization, reply: reply) else { return }
         Self.mutationLock.lock()
         defer { Self.mutationLock.unlock() }
@@ -655,6 +658,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             args.append(contentsOf: ["--fs-driver", fsDriver.rawValue])
         }
         if readOnly { args.append("--read-only") }
+        if performance { args.append("--performance") }
         let executable = "\(resolvePrefix())/bin/ntfsmac"
         let result: CommandResult
         if let recoveryKey {

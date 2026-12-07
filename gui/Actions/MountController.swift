@@ -8,7 +8,7 @@ import HelperShared
 /// `@retroactive` marker is needed.
 @MainActor
 public protocol HelperMounting {
-    func mount(device: String, driver: FsDriver, mountPoint: String?, readOnly: Bool, recoveryKey: String?) async throws -> CommandResult
+    func mount(device: String, driver: FsDriver, mountPoint: String?, readOnly: Bool, performance: Bool, recoveryKey: String?) async throws -> CommandResult
     func unmount(target: String) async throws -> CommandResult
     /// Several drives under one administrator approval (T12a).
     func unmountAll(targets: [String]) async throws -> CommandResult
@@ -52,6 +52,10 @@ public struct MountedDrive: Identifiable, Equatable, Sendable {
     public var isVerified: Bool
     /// Last measured security status; nil until the mount output or a helper refresh supplies it.
     public var security: SecuritySessionStatus?
+    /// Mounted with the opt-in performance profile (async export). Taken from the CLI's own
+    /// `mount: profile=performance` line, so a read-only mount that ignored the request shows no
+    /// badge. Mounts made outside the GUI read as false.
+    public var isPerformance: Bool
     public var id: String { drive.id }
 
     public init(
@@ -60,7 +64,8 @@ public struct MountedDrive: Identifiable, Equatable, Sendable {
         isReadOnly: Bool,
         isDirty: Bool,
         isVerified: Bool = true,
-        security: SecuritySessionStatus? = nil
+        security: SecuritySessionStatus? = nil,
+        isPerformance: Bool = false
     ) {
         self.drive = drive
         self.mountPoint = mountPoint
@@ -68,6 +73,7 @@ public struct MountedDrive: Identifiable, Equatable, Sendable {
         self.isDirty = isDirty
         self.isVerified = isVerified
         self.security = security
+        self.isPerformance = isPerformance
     }
 }
 
@@ -338,7 +344,7 @@ public final class MountController: ObservableObject {
     /// from `drive.fsType`: ext-family → `.ext` (helper skips --fs-driver, adds
     /// --ignore-permissions for all_squash), anything else → `.ntfs3g`. An explicit driver
     /// overrides — preserved for a future ntfs3 preference and for tests that pin the value.
-    public func mount(_ drive: Drive, driver: FsDriver? = nil, mountPoint: String? = nil, readOnly: Bool = false, recoveryKey: String? = nil) async {
+    public func mount(_ drive: Drive, driver: FsDriver? = nil, mountPoint: String? = nil, readOnly: Bool = false, performance: Bool = false, recoveryKey: String? = nil) async {
         // Do clause: validate the device regex before the call. `HelperClient.mount` already
         // re-validates internally (defense in depth per L6), but that check is invisible to a
         // mocked `HelperMounting` in tests — this guard is what the acceptance criteria
@@ -361,7 +367,7 @@ public final class MountController: ObservableObject {
         }
         do {
             let resolvedDriver = driver ?? Self.driverFor(drive.fsType)
-            let result = try await helper.mount(device: drive.identifier, driver: resolvedDriver, mountPoint: mountPoint, readOnly: readOnly, recoveryKey: recoveryKey)
+            let result = try await helper.mount(device: drive.identifier, driver: resolvedDriver, mountPoint: mountPoint, readOnly: readOnly, performance: performance, recoveryKey: recoveryKey)
             if result.exitCode == 0 {
                 let resolvedMountPoint: String?
                 if let mountPoint = mountPoint {
@@ -399,8 +405,12 @@ public final class MountController: ObservableObject {
                 let landedReadOnly = readOnly || (observed?.isReadOnly ?? fallbackReadOnly)
                 // The mount transaction already printed its measured security_* lines.
                 let security = SecurityStatusParser.parse(result.output)
+                let landedPerformance = result.output
+                    .components(separatedBy: .newlines)
+                    .contains { $0.trimmingCharacters(in: .whitespaces) == "mount: profile=performance" }
                 if let index = mountedDrives.firstIndex(where: { $0.id == drive.identifier }) {
                     mountedDrives[index].security = security
+                    mountedDrives[index].isPerformance = landedPerformance
                     mountedDrives[index].mountPoint = observed?.mountPoint ?? resolvedMountPoint
                     mountedDrives[index].isReadOnly = landedReadOnly
                     mountedDrives[index].isDirty = landedReadOnly && !readOnly
@@ -412,7 +422,8 @@ public final class MountController: ObservableObject {
                         isReadOnly: landedReadOnly,
                         isDirty: landedReadOnly && !readOnly,
                         isVerified: false,
-                        security: security
+                        security: security,
+                        isPerformance: landedPerformance
                     ))
                     reconciliationWarning = warningMessage(for: snapshot.warningCode ?? "MOUNT_STATE_SOURCE_UNAVAILABLE")
                 }
@@ -493,7 +504,8 @@ public final class MountController: ObservableObject {
                 isReadOnly: observed.isReadOnly ?? prior?.isReadOnly ?? true,
                 isDirty: prior?.isDirty ?? false,
                 isVerified: observed.isReadOnly != nil && snapshot.isAuthoritative,
-                security: prior?.security
+                security: prior?.security,
+                isPerformance: prior?.isPerformance ?? false
             )
         }
 
