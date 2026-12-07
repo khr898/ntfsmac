@@ -1179,3 +1179,106 @@ private func callEveryMutatingMethod(_ service: HelperService, auth: Data) -> [S
     #expect(HelperService.instancesRespond(to: NSSelectorFromString("uninstallHelperWithReply:")) == false)
     #expect(HelperService.instancesRespond(to: NSSelectorFromString("uninstallHelperWithAuthorization:reply:")))
 }
+
+// MARK: - T12b: XPC caller bound to this build's embedded helper
+
+struct FakeCodeInspector: ClientCodeInspecting {
+    let info: ClientCodeInfo?
+    func inspect(auditToken: audit_token_t, expectedIdentifier: String) -> ClientCodeInfo? { info }
+}
+
+private let goodExe = URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/MacOS/ntfsmac")
+private let goodEmbedded = URL(fileURLWithPath:
+    "/Applications/ntfsmac.app/Contents/Library/LaunchServices/com.khr898.ntfsmac.helper")
+private let helperDigest = Data(repeating: 0xAB, count: 32)
+
+private func policy(info: ClientCodeInfo?,
+                    runningDigest: Data? = helperDigest,
+                    files: [URL: Data] = [goodEmbedded: helperDigest]) -> ClientCallerPolicy {
+    ClientCallerPolicy(expectedIdentifier: "com.khr898.ntfsmac",
+                       helperLabel: "com.khr898.ntfsmac.helper",
+                       runningHelperDigest: runningDigest,
+                       inspector: FakeCodeInspector(info: info),
+                       digestOfFile: { files[$0] })
+}
+
+@Test func callerPolicyAcceptsValidBundleEmbeddingThisHelper() {
+    let p = policy(info: ClientCodeInfo(signatureValid: true, mainExecutable: goodExe))
+    #expect(p.accepts(auditToken: audit_token_t()))
+}
+
+@Test func callerPolicyRejectsWithoutAuditToken() {
+    let p = policy(info: ClientCodeInfo(signatureValid: true, mainExecutable: goodExe))
+    #expect(p.accepts(auditToken: nil) == false)
+}
+
+@Test func callerPolicyRejectsInvalidSignature() {
+    let p = policy(info: ClientCodeInfo(signatureValid: false, mainExecutable: goodExe))
+    #expect(p.accepts(auditToken: audit_token_t()) == false)
+}
+
+@Test func callerPolicyRejectsWhenCodeCannotBeInspected() {
+    #expect(policy(info: nil).accepts(auditToken: audit_token_t()) == false)
+}
+
+@Test func callerPolicyRejectsDifferentEmbeddedHelper() {
+    let p = policy(info: ClientCodeInfo(signatureValid: true, mainExecutable: goodExe),
+                   files: [goodEmbedded: Data(repeating: 0xCD, count: 32)])
+    #expect(p.accepts(auditToken: audit_token_t()) == false)
+}
+
+@Test func callerPolicyRejectsMissingEmbeddedHelper() {
+    let p = policy(info: ClientCodeInfo(signatureValid: true, mainExecutable: goodExe), files: [:])
+    #expect(p.accepts(auditToken: audit_token_t()) == false)
+}
+
+@Test func callerPolicyRejectsNonBundleExecutable() {
+    let loose = URL(fileURLWithPath: "/tmp/evil/ntfsmac")
+    let p = policy(info: ClientCodeInfo(signatureValid: true, mainExecutable: loose),
+                   files: [URL(fileURLWithPath: "/tmp/Library/LaunchServices/com.khr898.ntfsmac.helper"): helperDigest])
+    #expect(p.accepts(auditToken: audit_token_t()) == false)
+}
+
+@Test func callerPolicyRejectsEveryoneWhenOwnDigestUnknown() {
+    let p = policy(info: ClientCodeInfo(signatureValid: true, mainExecutable: goodExe), runningDigest: nil)
+    #expect(p.accepts(auditToken: audit_token_t()) == false)
+}
+
+@Test func embeddedHelperPathRequiresAppBundleLayout() {
+    #expect(embeddedHelperURL(forClientExecutable: goodExe, helperLabel: "com.khr898.ntfsmac.helper") == goodEmbedded)
+    for bad in ["/usr/local/bin/ntfsmac",
+                "/Applications/ntfsmac/Contents/MacOS/ntfsmac",
+                "/Applications/ntfsmac.app/MacOS/ntfsmac",
+                "/Applications/ntfsmac.app/Contents/Resources/ntfsmac"] {
+        #expect(embeddedHelperURL(forClientExecutable: URL(fileURLWithPath: bad),
+                                  helperLabel: "com.khr898.ntfsmac.helper") == nil, "\(bad)")
+    }
+}
+
+@Test func sha256OfRegularFileRefusesSymlinksAndDirectories() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("f")
+    try Data("abc".utf8).write(to: file)
+    let link = dir.appendingPathComponent("l")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+    #expect(sha256OfRegularFile(file)?.map { String(format: "%02x", $0) }.joined()
+            == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    #expect(sha256OfRegularFile(link) == nil)
+    #expect(sha256OfRegularFile(dir) == nil)
+}
+
+@Test func systemInspectorRejectsThisTestProcessAsTheApp() {
+    // The test runner isn't signed as com.khr898.ntfsmac, so the real inspector must not call it valid.
+    var token = audit_token_t()
+    var size = mach_msg_type_number_t(MemoryLayout<audit_token_t>.size / MemoryLayout<natural_t>.size)
+    let kr = withUnsafeMutablePointer(to: &token) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(size)) {
+            task_info(mach_task_self_, task_flavor_t(TASK_AUDIT_TOKEN), $0, &size)
+        }
+    }
+    #expect(kr == KERN_SUCCESS)
+    let info = SystemClientCodeInspector().inspect(auditToken: token, expectedIdentifier: "com.khr898.ntfsmac")
+    #expect(info?.signatureValid != true)
+}

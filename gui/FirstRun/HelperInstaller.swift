@@ -102,7 +102,7 @@ public struct RealHelperInstallService: HelperInstallService {
     /// deprecation annotation.
     ///
     /// Trust caveat (real, not new to this unit — same ad-hoc-signing tradeoff already
-    /// documented in `helper/Info.plist`/`main.swift`'s `verifyClientIdentity`): this only
+    /// documented in `helper/Info.plist`/`HelperProtocol.swift`'s `ClientCallerPolicy`): this only
     /// checks that *some* job is registered under `label`, not that its on-disk binary still
     /// matches this app's expected identifier. There's no stronger check realistically
     /// available without a paid-cert trust chain (L4).

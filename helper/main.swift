@@ -20,8 +20,15 @@ if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--print-tree-h
 }
 
 final class HelperListenerDelegate: NSObject, NSXPCListenerDelegate {
+    // Hash this helper binary once: callers must embed a byte-identical copy (T12b).
+    let callerPolicy = ClientCallerPolicy(
+        expectedIdentifier: "com.khr898.ntfsmac",
+        helperLabel: "com.khr898.ntfsmac.helper",
+        runningHelperDigest: Bundle.main.executableURL.flatMap { sha256OfRegularFile($0.resolvingSymlinksInPath()) }
+    )
+
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
-        guard verifyClientIdentity(connection: connection, expectedIdentifier: "com.khr898.ntfsmac") else {
+        guard callerPolicy.accepts(connection: connection) else {
             return false
         }
         connection.exportedInterface = makeHelperXPCInterface()

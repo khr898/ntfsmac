@@ -65,13 +65,13 @@ public func isValidStageCLIPath(_ path: String) -> Bool {
 /// review finding (2026-07-12, CRITICAL): `isValidStageCLIPath`'s shape check alone doesn't
 /// prove the caller-supplied `install.sh` is the genuine, untampered one this app shipped —
 /// ad-hoc signing (L4) means `codesign -v` on the individual copied binaries only proves
-/// internal self-consistency, not authenticity, and `verifyClientIdentity`'s pid-based check can
+/// internal self-consistency, not authenticity, and the XPC caller check (`ClientCallerPolicy`) can
 /// be spoofed by any locally ad-hoc-signed process claiming the same identifier string. This
 /// hash is what actually closes that gap: the *expected* value is compiled into this helper
 /// binary at build time (`GeneratedCLIManifest.expectedTreeHashHex`, written by
 /// `build/package-app.sh` before the shipped build, verified reproducible via a throwaway first
 /// build pass using this exact function) — something only the trusted build pipeline can set,
-/// not a caller of the XPC API, not even one that fully spoofs `verifyClientIdentity`.
+/// not a caller of the XPC API, not even one that fully spoofs `ClientCallerPolicy`.
 /// `stageCLI` recomputes this over the caller-supplied path's containing directory and refuses
 /// to execute anything that doesn't match bit-for-bit.
 public func computeTreeHash(at directory: URL) -> String? {
@@ -1018,39 +1018,127 @@ extension NSXPCConnection {
     }
 }
 
-/// Caller identity check supporting both kernel audit tokens (primary) and PID (fallback/tests).
-/// Ad-hoc signing (L4 — no paid Developer account, no notarization) means there is no trusted
-/// certificate chain to pin against: this confirms the connecting process's own code-signed
-/// identifier and code signature validity using the kernel audit token.
-public func verifyClientIdentity(connection: NSXPCConnection, expectedIdentifier: String) -> Bool {
-    if let token = connection.connectionAuditToken {
-        return verifyClientIdentity(auditToken: token, expectedIdentifier: expectedIdentifier)
+/// What the helper learns about a connecting process's code from its kernel audit token.
+/// `signatureValid` means: the running code satisfies `identifier "<expected>"`, and its on-disk
+/// bundle passes strict, all-architecture, nested-code signature validation.
+public struct ClientCodeInfo: Equatable, Sendable {
+    public let signatureValid: Bool
+    public let mainExecutable: URL?
+
+    public init(signatureValid: Bool, mainExecutable: URL?) {
+        self.signatureValid = signatureValid
+        self.mainExecutable = mainExecutable
     }
-    return verifyClientIdentity(pid: connection.processIdentifier, expectedIdentifier: expectedIdentifier)
 }
 
-public func verifyClientIdentity(auditToken: audit_token_t, expectedIdentifier: String) -> Bool {
-    var token = auditToken
-    let tokenData = Data(bytes: &token, count: MemoryLayout<audit_token_t>.size)
-    let attributes = [kSecGuestAttributeAudit: tokenData] as CFDictionary
-    return verifyClientIdentity(attributes: attributes, expectedIdentifier: expectedIdentifier)
+/// Injected so the caller policy can be tested without real signed bundles.
+public protocol ClientCodeInspecting: Sendable {
+    func inspect(auditToken: audit_token_t, expectedIdentifier: String) -> ClientCodeInfo?
 }
 
-public func verifyClientIdentity(pid: pid_t, expectedIdentifier: String) -> Bool {
-    let attributes = [kSecGuestAttributePid: pid] as CFDictionary
-    return verifyClientIdentity(attributes: attributes, expectedIdentifier: expectedIdentifier)
+/// Where a client app's embedded copy of the helper lives, given the client's main executable:
+/// `<X>.app/Contents/MacOS/<exe>` → `<X>.app/Contents/Library/LaunchServices/<label>`.
+/// Anything that isn't a bundle executable at exactly that position returns nil.
+public func embeddedHelperURL(forClientExecutable executable: URL, helperLabel: String) -> URL? {
+    let macOS = executable.deletingLastPathComponent()
+    let contents = macOS.deletingLastPathComponent()
+    let app = contents.deletingLastPathComponent()
+    guard !executable.lastPathComponent.isEmpty,
+          macOS.lastPathComponent == "MacOS",
+          contents.lastPathComponent == "Contents",
+          app.pathExtension == "app"
+    else { return nil }
+    return contents.appendingPathComponent("Library/LaunchServices/\(helperLabel)")
 }
 
-public func verifyClientIdentity(attributes: CFDictionary, expectedIdentifier: String) -> Bool {
-    var code: SecCode?
-    guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code else {
-        return false
+/// SHA-256 of a regular file. Symlinks, directories and unreadable files give nil.
+public func sha256OfRegularFile(_ url: URL) -> Data? {
+    guard let type = try? FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType,
+          type == .typeRegular,
+          let data = try? Data(contentsOf: url)
+    else { return nil }
+    return Data(SHA256.hash(data: data))
+}
+
+/// Who may connect to the helper at all (before T12a's per-action authorization applies).
+///
+/// Accepts a caller only when:
+/// 1. it has a kernel audit token (no pid fallback — pids can be recycled);
+/// 2. its running code satisfies `identifier "com.khr898.ntfsmac"` and its bundle passes strict,
+///    nested-code signature validation;
+/// 3. it is a `.app` bundle executable whose embedded `Contents/Library/LaunchServices/<helper>`
+///    is byte-identical (SHA-256) to the helper binary that is running now.
+///
+/// Honest limits: signing is ad-hoc (no paid Apple Developer account), so there is no trusted
+/// certificate to pin. Anyone can copy ntfsmac.app, change it, keep the original helper inside
+/// and re-sign the copy, and they will pass this check. It only ties callers to bundles that ship
+/// *this* helper build; it is not what keeps unprivileged code from acting as root. That is the
+/// per-action administrator authorization every mutating call must carry (`OperationAuthorization`).
+/// With a Developer ID this would become a team-ID requirement instead.
+public struct ClientCallerPolicy: Sendable {
+    public let expectedIdentifier: String
+    public let helperLabel: String
+    /// SHA-256 of the running helper binary; nil means it couldn't be read, so every caller is refused.
+    public let runningHelperDigest: Data?
+    let inspector: any ClientCodeInspecting
+    let digestOfFile: @Sendable (URL) -> Data?
+
+    public init(expectedIdentifier: String,
+                helperLabel: String,
+                runningHelperDigest: Data?,
+                inspector: any ClientCodeInspecting = SystemClientCodeInspector(),
+                digestOfFile: @escaping @Sendable (URL) -> Data? = sha256OfRegularFile) {
+        self.expectedIdentifier = expectedIdentifier
+        self.helperLabel = helperLabel
+        self.runningHelperDigest = runningHelperDigest
+        self.inspector = inspector
+        self.digestOfFile = digestOfFile
     }
-    var requirement: SecRequirement?
-    let requirementString = "identifier \"\(expectedIdentifier)\"" as CFString
-    guard SecRequirementCreateWithString(requirementString, [], &requirement) == errSecSuccess,
-          let requirement else {
-        return false
+
+    public func accepts(auditToken: audit_token_t?) -> Bool {
+        guard let auditToken, let runningHelperDigest,
+              let info = inspector.inspect(auditToken: auditToken, expectedIdentifier: expectedIdentifier),
+              info.signatureValid,
+              let executable = info.mainExecutable,
+              let embedded = embeddedHelperURL(forClientExecutable: executable, helperLabel: helperLabel),
+              let embeddedDigest = digestOfFile(embedded)
+        else { return false }
+        return embeddedDigest == runningHelperDigest
     }
-    return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
+
+    public func accepts(connection: NSXPCConnection) -> Bool {
+        accepts(auditToken: connection.connectionAuditToken)
+    }
+}
+
+public struct SystemClientCodeInspector: ClientCodeInspecting {
+    public init() {}
+
+    public func inspect(auditToken: audit_token_t, expectedIdentifier: String) -> ClientCodeInfo? {
+        var token = auditToken
+        let tokenData = Data(bytes: &token, count: MemoryLayout<audit_token_t>.size)
+        let attributes = [kSecGuestAttributeAudit: tokenData] as CFDictionary
+        var code: SecCode?
+        guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code else {
+            return nil
+        }
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString("identifier \"\(expectedIdentifier)\"" as CFString, [],
+                                             &requirement) == errSecSuccess,
+              let requirement else { return nil }
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return nil }
+
+        let strict = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures | kSecCSCheckNestedCode)
+        let valid = SecCodeCheckValidity(code, [], requirement) == errSecSuccess
+            && SecStaticCodeCheckValidity(staticCode, strict, requirement) == errSecSuccess
+
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(staticCode, [], &info) == errSecSuccess,
+              let dict = info as? [String: Any] else {
+            return ClientCodeInfo(signatureValid: false, mainExecutable: nil)
+        }
+        let executable = dict[kSecCodeInfoMainExecutable as String] as? URL
+        return ClientCodeInfo(signatureValid: valid, mainExecutable: executable)
+    }
 }

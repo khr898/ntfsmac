@@ -33,7 +33,7 @@
 	<!--
 	Mirrors helper/Info.plist's SMAuthorizedClients: SMJobBless requires the trust pairing on
 	both sides. Ad-hoc signing (L4) means no Team ID / trusted certificate chain — same caveat
-	noted in helper/Info.plist and verifyClientIdentity(). Required for SMJobBless to accept the
+	noted in helper/Info.plist and ClientCallerPolicy. Required for SMJobBless to accept the
 	bless request at all; added here by 3-first-run-install, the unit that actually calls it.
 	-->
 	<key>SMPrivilegedExecutables</key>

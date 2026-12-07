@@ -23,7 +23,7 @@
 	<!--
 	SMJobBless authorizes the *installing app* to bless this helper. Ad-hoc signing (L4) means
 	there is no Team ID / trusted certificate chain to pin, so this only checks the identifier
-	the app itself is signed with — same caveat as verifyClientIdentity() in main.swift.
+	the app itself is signed with — same caveat as ClientCallerPolicy in HelperProtocol.swift.
 	3-first-run-install is the unit that actually drives SMJobBless with this requirement.
 	-->
 	<key>SMAuthorizedClients</key>
