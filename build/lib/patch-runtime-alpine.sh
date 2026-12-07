@@ -134,13 +134,64 @@ PYEOF
 patch_init_rootfs_runtime_alpine() {
   local init_rootfs_dir="$1"
   guest_profile_verify "$_PATCH_RUNTIME_REPO_ROOT" || return 1
-  python3 - "$init_rootfs_dir/main.go" "$ALPINE_RUNTIME_REF" "$_PATCH_RUNTIME_REPO_ROOT/build/lib/guest-prune.sh" <<'PYEOF'
+  local entrypoint_commit entrypoint_sha256
+  entrypoint_commit="$(lock_get ENTRYPOINT_COMMIT)" || return 1
+  entrypoint_sha256="$(lock_get ENTRYPOINT_SHA256)" || return 1
+  python3 - "$init_rootfs_dir/main.go" "$ALPINE_RUNTIME_REF" "$_PATCH_RUNTIME_REPO_ROOT/build/lib/guest-prune.sh" \
+    "$entrypoint_commit" "$entrypoint_sha256" <<'PYEOF'
 from pathlib import Path
-import sys
+import hashlib, re, sys
 
 path = Path(sys.argv[1])
 ref = sys.argv[2]
+entrypoint_commit, entrypoint_sha256 = sys.argv[4], sys.argv[5]
 text = path.read_text()
+
+if not re.fullmatch(r"[0-9a-f]{40}", entrypoint_commit) or not re.fullmatch(r"[0-9a-f]{64}", entrypoint_sha256):
+    raise SystemExit("init-rootfs: HARD-STOP — ENTRYPOINT_COMMIT/ENTRYPOINT_SHA256 in sources.lock are not a commit and a sha256")
+
+# Upstream downloads the guest's NFS start script from a floating branch with no checksum, and on a
+# non-200 response returns a nil error after creating an empty file. Replace the whole function
+# (hash-checked so upstream drift hard-stops) with a pinned, verified, fail-closed download.
+start = text.find("func downloadEntrypointScript(rootfsPath string) error {")
+end = text.find("\n\nfunc copyFile(", start)
+if start < 0 or end < 0 or hashlib.sha256(text[start:end].encode()).hexdigest() != "c4304e4b6b6aa796554dff02378c0f7ff81302eb592899c2b390bcdab3136c62":
+    raise SystemExit(f"init-rootfs: HARD-STOP — downloadEntrypointScript drifted in {path}; re-audit the entrypoint pin patch")
+pinned = f"""func downloadEntrypointScript(rootfsPath string) error {{
+\t// ntfsmac: pinned to one commit and checked against sources.lock before it is installed.
+\tentrypointScriptURL := "https://raw.githubusercontent.com/nohajc/docker-nfs-server/{entrypoint_commit}/entrypoint.sh"
+\tconst entrypointScriptSHA256 = "{entrypoint_sha256}"
+\tentrypointScriptPath := fmt.Sprintf("%s/usr/local/bin/entrypoint.sh", rootfsPath)
+
+\tresp, err := http.Get(entrypointScriptURL)
+\tif err != nil {{
+\t\tfmt.Printf("Error downloading entrypoint.sh: %v\\n", err)
+\t\treturn err
+\t}}
+\tdefer resp.Body.Close()
+\tif resp.StatusCode != http.StatusOK {{
+\t\terr = fmt.Errorf("failed to download entrypoint.sh, status code: %d", resp.StatusCode)
+\t\tfmt.Println(err)
+\t\treturn err
+\t}}
+\tbody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+\tif err != nil {{
+\t\tfmt.Printf("Error downloading entrypoint.sh: %v\\n", err)
+\t\treturn err
+\t}}
+\tsum := sha256.Sum256(body)
+\tif hex.EncodeToString(sum[:]) != entrypointScriptSHA256 {{
+\t\terr = fmt.Errorf("entrypoint.sh does not match the pinned sha256; refusing to install it")
+\t\tfmt.Println(err)
+\t\treturn err
+\t}}
+\tif err := os.WriteFile(entrypointScriptPath, body, 0755); err != nil {{
+\t\tfmt.Printf("Error saving entrypoint.sh: %v\\n", err)
+\t\treturn err
+\t}}
+\treturn nil
+}}"""
+text = text[:start] + pinned + text[end:]
 
 # The guest prune is appended to the Go raw-string vm-setup.sh template: it must not close the raw
 # string, and fmt.Sprintf must see its percent signs as literals.
@@ -163,6 +214,14 @@ markers = [
     (
         '\t"net/http"\n',
         '\t"net/http"\n\t"net/url"\n',
+    ),
+    (
+        '\t"crypto/x509"\n',
+        '\t"crypto/sha256"\n\t"crypto/x509"\n',
+    ),
+    (
+        '\t"encoding/pem"\n',
+        '\t"encoding/hex"\n\t"encoding/pem"\n',
     ),
     (
         '''type Preferences struct {

@@ -14,7 +14,7 @@ GUEST_PROFILE_FILES=(
 # Prints the 12-hex-digit profile hash for the checkout at $1.
 guest_profile_compute() {
   local repo_root="$1" rel
-  for rel in "${GUEST_PROFILE_FILES[@]}"; do
+  for rel in "${GUEST_PROFILE_FILES[@]}" build/sources.lock; do
     if [[ ! -f "$repo_root/$rel" ]]; then
       echo "guest-profile: HARD-STOP — missing $rel" >&2
       return 1
@@ -27,6 +27,8 @@ guest_profile_compute() {
       cat "$rel"
       printf '\0'
     done
+    # The pinned guest NFS start script is guest content too.
+    grep -E '^ENTRYPOINT_' build/sources.lock
   ) | shasum -a 256 | cut -c1-12
 }
 

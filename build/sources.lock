@@ -70,6 +70,14 @@ GO_SECURITY_PINS=github.com/docker/distribution@v2.8.4-0.20260923142519-db037680
 ALPINE_TAG=3.23.5
 ALPINE_DIGEST=sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c
 
+# Guest NFS start script — https://github.com/nohajc/docker-nfs-server (develop branch, nohajc's
+# libkrun fork of ehough/docker-nfs-server). Upstream init-rootfs downloads it from the floating
+# branch head with no checksum and runs it as guest root on every mount; ntfsmac's init-rootfs
+# patch pins it to this commit and refuses any other bytes. Commit 8ddf22a (2026-05-04) is the
+# exact script every existing ntfsmac guest already runs (sha256 compared against a live cache).
+ENTRYPOINT_COMMIT=8ddf22ad566c35ba9b2ab667989c1a311681c25d
+ENTRYPOINT_SHA256=4eb3888fa031e389817191d132002957d0b5cc8beb6caebe914177ac0db23e7d
+
 # util-linux — Homebrew BUILD-toolchain dep (not a runtime dep, not built from source here).
 # anylinuxfs depends on libblkid-rs/libblkid-rs-sys for host-side FS probing; the submodule's
 # .cargo/config.toml otherwise points pkg-config at Homebrew's util-linux dylib, making

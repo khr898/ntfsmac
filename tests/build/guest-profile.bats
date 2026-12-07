@@ -17,7 +17,7 @@ teardown() {
 
 copy_profile_files() {
   local rel
-  for rel in "${GUEST_PROFILE_FILES[@]}"; do
+  for rel in "${GUEST_PROFILE_FILES[@]}" build/sources.lock; do
     mkdir -p "$WORK/$(dirname "$rel")"
     cp "$REPO_ROOT/$rel" "$WORK/$rel"
   done
@@ -40,6 +40,12 @@ copy_profile_files() {
     [ "$changed" != "$base" ]
     mv "$WORK/$rel.orig" "$WORK/$rel"
   done
+  [ "$(guest_profile_compute "$WORK")" = "$base" ]
+  # a new entrypoint pin is a new guest; an unrelated pin is not
+  sed -i '' 's/^ENTRYPOINT_SHA256=.*/ENTRYPOINT_SHA256=0000/' "$WORK/build/sources.lock"
+  [ "$(guest_profile_compute "$WORK")" != "$base" ]
+  cp "$REPO_ROOT/build/sources.lock" "$WORK/build/sources.lock"
+  sed -i '' 's/^GVPROXY_VERSION=.*/GVPROXY_VERSION=v0.0.0/' "$WORK/build/sources.lock"
   [ "$(guest_profile_compute "$WORK")" = "$base" ]
 }
 
