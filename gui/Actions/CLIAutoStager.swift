@@ -10,18 +10,46 @@ public protocol CLIStaging {
 
 extension HelperClient: CLIStaging {}
 
+/// Explicit staging state (issue #29). The view used to infer "still setting up" from
+/// `lastFailureReason == nil`, so never-attempted, helper-unreachable and succeeded-but-missing
+/// all rendered as the same endless spinner.
+public enum CLIStagingPhase: Equatable, Sendable {
+    /// Not attempted yet this launch (or reset after a helper reinstall).
+    case idle
+    /// A `stageCLI` helper call is in flight.
+    case staging
+    case succeeded
+    case failed(reason: String)
+
+    /// What Diagnose should say about staging when the CLI is missing; `nil` = never attempted.
+    public var diagnosticDetail: String? {
+        switch self {
+        case .idle: nil
+        case .staging: "setup is still running"
+        case .succeeded: "setup reported success, but ntfsmac wasn't found in \(installPrefix)"
+        case .failed(let reason): reason
+        }
+    }
+}
+
 /// Runs once a fresh helper install completes: stages the CLI/vendored binaries in the
 /// background via the bundled `install.sh` (`HelperService.stageCLI`, already root) so a
 /// GUI-only install needs zero separate Terminal step — the explicit product requirement this
 /// exists for. A no-op if the CLI is already present (any install path) or already attempted
 /// this launch; never retried silently in a loop if staging fails automatically — `retry()` is
 /// the deliberate exception, an explicit user tap on `CLIMissingView`'s button, never called on a
-/// timer or from `stageIfNeeded()` itself. `lastFailureReason` is `ObservableObject`-published
-/// so that button can show *why* setup didn't complete instead of a generic dead end.
+/// timer or from `stageIfNeeded()` itself. `phase` is `ObservableObject`-published so that view
+/// can show *why* setup didn't complete instead of a generic dead end.
 @MainActor
 public final class CLIAutoStager: ObservableObject {
-    @Published public private(set) var isStaging: Bool = false
-    @Published public private(set) var lastFailureReason: String?
+    @Published public private(set) var phase: CLIStagingPhase = .idle
+
+    public var isStaging: Bool { phase == .staging }
+
+    public var lastFailureReason: String? {
+        if case .failed(let reason) = phase { return reason }
+        return nil
+    }
 
     private let helper: any CLIStaging
     private let checker: CLIInstallChecker
@@ -64,7 +92,7 @@ public final class CLIAutoStager: ObservableObject {
 
     public func reset() {
         didAttempt = false
-        lastFailureReason = nil
+        phase = .idle
     }
 
     /// Bounded retry for the *connection*, not the install: right after a fresh `SMJobBless`,
@@ -79,12 +107,15 @@ public final class CLIAutoStager: ObservableObject {
     private static let connectionRetryAttempts = 6
 
     private func attemptStage() async {
-        isStaging = true
-        defer { isStaging = false }
+        phase = .staging
+        phase = await stageOnce()
+        checker.check()
+    }
+
+    private func stageOnce() async -> CLIStagingPhase {
         checker.check()
         guard let resourcesURL = bundleResourcesURL else {
-            lastFailureReason = "ntfsmac.app is missing its bundled setup resources — reinstall the app."
-            return
+            return .failed(reason: "ntfsmac.app is missing its bundled setup resources — reinstall the app.")
         }
 
         let installScriptPath = resourcesURL.appendingPathComponent("cli-src/install.sh").path
@@ -97,21 +128,16 @@ public final class CLIAutoStager: ObservableObject {
                 // diagnostic text in `result.output`. Discarding the result here silently dropped
                 // that text, contradicting this class's own doc comment about `lastFailureReason`.
                 guard result.exitCode == 0 else {
-                    lastFailureReason = result.output
-                    checker.check()
-                    return
+                    return .failed(reason: result.output)
                 }
-                lastFailureReason = nil
-                checker.check()
-                return
+                return .succeeded
             } catch {
                 guard attempt < Self.connectionRetryAttempts else {
-                    lastFailureReason = MountController.describe(error)
-                    checker.check()
-                    return
+                    return .failed(reason: MountController.describe(error))
                 }
                 try? await Task.sleep(nanoseconds: connectionRetryDelayNanoseconds)
             }
         }
+        return .failed(reason: "Setup did not complete.")
     }
 }

@@ -149,3 +149,129 @@ private final class DelayingCLIStaging: CLIStaging {
     #expect(observedStaging == true)
     #expect(stager.isStaging == false)
 }
+
+// MARK: - CLIStagingPhase (issue #29)
+// "Never attempted", "helper unreachable" and "succeeded but the checker never saw the CLI" all
+// used to render as the same endless "Setting up…" spinner because the view inferred progress
+// from `lastFailureReason == nil`. The stager now publishes an explicit phase.
+
+@MainActor @Test func phaseStartsIdleAndMovesThroughStagingToSucceeded() async {
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let helper = DelayingCLIStaging()
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"))
+    #expect(stager.phase == .idle)
+
+    var observedPhase: CLIStagingPhase?
+    helper.onStage = { observedPhase = stager.phase }
+
+    await stager.stageIfNeeded()
+    #expect(observedPhase == .staging)
+    #expect(stager.phase == .succeeded)
+    #expect(stager.lastFailureReason == nil)
+}
+
+@MainActor @Test func phaseFailsWithTheExactInstallScriptOutputOnNonzeroExit() async {
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let helper = FakeCLIStaging()
+    let output = "helper: refused execution of /tmp/ntfsmac-stage-X/cli-src/install.sh: /private/tmp is not root-owned or is group/world-writable"
+    helper.stubbedResult = CommandResult(output: output, exitCode: -1)
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"))
+
+    await stager.stageIfNeeded()
+
+    #expect(stager.phase == .failed(reason: output))
+    #expect(stager.lastFailureReason == output)
+    #expect(stager.isStaging == false)
+}
+
+@MainActor @Test func phaseFailsRatherThanStayingIdleWhenTheHelperNeverAnswers() async {
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let helper = FakeCLIStaging()
+    helper.stubbedError = HelperClientError.proxyUnavailable
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
+
+    await stager.stageIfNeeded()
+
+    guard case .failed(let reason) = stager.phase else {
+        Issue.record("expected .failed after exhausting connection retries, got \(stager.phase)")
+        return
+    }
+    #expect(reason == MountController.describe(HelperClientError.proxyUnavailable))
+}
+
+@MainActor @Test func retryFromFailedEndsSucceeded() async {
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let helper = FakeCLIStaging()
+    helper.stubbedResult = CommandResult(output: "boom", exitCode: 1)
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"))
+
+    await stager.stageIfNeeded()
+    #expect(stager.phase == .failed(reason: "boom"))
+
+    helper.stubbedResult = CommandResult(output: "ok", exitCode: 0)
+    await stager.retry()
+    #expect(stager.phase == .succeeded)
+}
+
+@MainActor @Test func retryWithoutBundledResourcesFailsVisibly() async {
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let stager = CLIAutoStager(helper: FakeCLIStaging(), checker: checker, bundleResourcesURL: nil)
+
+    await stager.retry()
+
+    guard case .failed = stager.phase else {
+        Issue.record("missing bundle resources must surface as a failure, got \(stager.phase)")
+        return
+    }
+}
+
+@MainActor @Test func resetReturnsToIdle() async {
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let helper = FakeCLIStaging()
+    helper.stubbedResult = CommandResult(output: "boom", exitCode: 1)
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"))
+    await stager.stageIfNeeded()
+
+    stager.reset()
+
+    #expect(stager.phase == .idle)
+    #expect(stager.lastFailureReason == nil)
+}
+
+// MARK: - CLIMissingView presentation
+
+@Test func cliMissingPresentationShowsSpinnerOnlyWhileStagingOrDuringTheIdleGrace() {
+    #expect(CLIMissingView.presentation(for: .staging, idleGraceElapsed: false) == .settingUp)
+    #expect(CLIMissingView.presentation(for: .staging, idleGraceElapsed: true) == .settingUp)
+    #expect(CLIMissingView.presentation(for: .idle, idleGraceElapsed: false) == .settingUp)
+}
+
+@Test func cliMissingPresentationNeverSpinsOnFailure() {
+    #expect(CLIMissingView.presentation(for: .failed(reason: "real reason"), idleGraceElapsed: false) == .failed(reason: "real reason"))
+    #expect(CLIMissingView.presentation(for: .failed(reason: "real reason"), idleGraceElapsed: true) == .failed(reason: "real reason"))
+}
+
+@Test func cliMissingPresentationTurnsAStalledIdleIntoARetryableFailure() {
+    guard case .failed(let reason) = CLIMissingView.presentation(for: .idle, idleGraceElapsed: true) else {
+        Issue.record("idle past the grace period must not keep spinning")
+        return
+    }
+    #expect(reason.contains("Retry"))
+}
+
+@Test func cliMissingPresentationExplainsASuccessThatLeftNoCLI() {
+    // The view is only on screen while the CLI is missing, so "succeeded" here means install.sh
+    // reported success but nothing landed where the checker looks — a failure, not progress.
+    guard case .failed(let reason) = CLIMissingView.presentation(for: .succeeded, idleGraceElapsed: false) else {
+        Issue.record("succeeded-but-missing must not render as a spinner")
+        return
+    }
+    #expect(reason.contains("/usr/local/ntfsmac"))
+}
+
+@Test func stagingPhaseDiagnosticDetail() {
+    #expect(CLIStagingPhase.idle.diagnosticDetail == nil)
+    #expect(CLIStagingPhase.failed(reason: "why").diagnosticDetail == "why")
+    #expect(CLIStagingPhase.staging.diagnosticDetail != nil)
+    #expect(CLIStagingPhase.succeeded.diagnosticDetail != nil)
+}

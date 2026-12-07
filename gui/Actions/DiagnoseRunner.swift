@@ -225,6 +225,20 @@ public struct DiagnoseReport: Codable, Equatable, Sendable {
     }
 }
 
+/// What Diagnose knows about first-run setup when the CLI is missing — the helper's install
+/// state (`HelperInstaller.state == .installed` means it answered `version()`) and the stager's
+/// result. Read from state the app already has; no extra XPC call.
+public struct DiagnoseSetupContext: Equatable, Sendable {
+    public var helperReachable: Bool
+    /// `nil` = staging was never attempted.
+    public var stagingDetail: String?
+
+    public init(helperReachable: Bool, stagingDetail: String?) {
+        self.helperReachable = helperReachable
+        self.stagingDetail = stagingDetail
+    }
+}
+
 /// `Diagnose` (GUI-PLAN.md v1 feature 7): read-only, reachable from idle + error states — this
 /// unit's Do clause. Reuses `HelperShared`'s `PrivilegedCommandRunning`/`RealCommandRunner` seam
 /// (same non-privileged-call pattern as `DriveScanner`) since `ntfsmac diagnose` never touches
@@ -238,15 +252,18 @@ public final class DiagnoseRunner: ObservableObject {
     private let runner: any PrivilegedCommandRunning
     private let ntfsmacPath: String
     private let fileExists: (String) -> Bool
+    private let setupContext: (@MainActor () -> DiagnoseSetupContext)?
 
     public init(
         runner: any PrivilegedCommandRunning = RealCommandRunner(),
         ntfsmacPath: String = "\(installPrefix)/bin/ntfsmac",
-        fileExists: @escaping (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
+        fileExists: @escaping (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) },
+        setupContext: (@MainActor () -> DiagnoseSetupContext)? = nil
     ) {
         self.runner = runner
         self.ntfsmacPath = ntfsmacPath
         self.fileExists = fileExists
+        self.setupContext = setupContext
     }
 
     public func run() async {
@@ -285,7 +302,13 @@ public final class DiagnoseRunner: ObservableObject {
         // failure; surfacing the raw Cocoa error was the actual defect, not the missing file
         // itself (staging still being in progress right after a fresh install is expected).
         guard fileExists(ntfsmacPath) else {
-            errorMessage = "ntfsmac isn't installed yet. If you just installed the helper, this can take a few seconds — try again, or use Preferences ▸ Reinstall privileged helper."
+            // Issue #29: a reachable helper whose staging was refused can't be fixed by
+            // reinstalling it — point at the setup screen's Retry with the real reason instead.
+            if let context = setupContext?(), context.helperReachable {
+                errorMessage = "The helper is running but couldn't install the command-line tools: \(context.stagingDetail ?? "not attempted"). Press Retry in the setup screen."
+            } else {
+                errorMessage = "ntfsmac isn't installed yet. If you just installed the helper, this can take a few seconds — try again, or use Preferences ▸ Reinstall privileged helper."
+            }
             return nil
         }
 

@@ -36,7 +36,7 @@ struct NtfsmacApp: App {
     @StateObject private var mountController: MountController
     @StateObject private var throughputMonitor: ThroughputMonitor
     @StateObject private var remountController: RemountController
-    @StateObject private var diagnoseRunner = DiagnoseRunner()
+    @StateObject private var diagnoseRunner: DiagnoseRunner
     @StateObject private var helperInstaller: HelperInstaller
     @StateObject private var helperUninstaller: HelperUninstaller
     @StateObject private var cliInstallChecker: CLIInstallChecker
@@ -85,7 +85,14 @@ struct NtfsmacApp: App {
         // `appState`/`mountController` above, sidesteps that entirely.
         let cliInstallChecker = CLIInstallChecker()
         _cliInstallChecker = StateObject(wrappedValue: cliInstallChecker)
-        _cliAutoStager = StateObject(wrappedValue: CLIAutoStager(checker: cliInstallChecker))
+        let cliAutoStager = CLIAutoStager(checker: cliInstallChecker)
+        _cliAutoStager = StateObject(wrappedValue: cliAutoStager)
+        _diagnoseRunner = StateObject(wrappedValue: DiagnoseRunner(setupContext: {
+            DiagnoseSetupContext(
+                helperReachable: helperInstaller.state == .installed,
+                stagingDetail: cliAutoStager.phase.diagnosticDetail
+            )
+        }))
 
         let helperUninstaller = HelperUninstaller(onUninstallComplete: {
             helperInstaller.reset()

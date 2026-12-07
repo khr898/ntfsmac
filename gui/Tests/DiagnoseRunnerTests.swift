@@ -220,6 +220,53 @@ func bridgeDownUsesMountContext(argument: (MountState, DiagnoseStatus, String)) 
     #expect(runner.errorMessage == "ntfsmac isn't installed yet. If you just installed the helper, this can take a few seconds — try again, or use Preferences ▸ Reinstall privileged helper.")
 }
 
+@MainActor
+@Test func missingCLIWithAReachableHelperPointsAtRetryNotAHelperReinstall() async {
+    // Issue #29: the helper was healthy, staging was refused, and Diagnose sent users into a
+    // reinstall-the-helper loop that could never fix it.
+    let fake = FakeRunner()
+    let runner = DiagnoseRunner(
+        runner: fake,
+        ntfsmacPath: "/fake/ntfsmac",
+        fileExists: { _ in false },
+        setupContext: { DiagnoseSetupContext(helperReachable: true, stagingDetail: "helper: refused execution of /x: /private/tmp is not root-owned or is group/world-writable") }
+    )
+
+    await runner.run()
+
+    #expect(fake.calls.isEmpty)
+    #expect(runner.errorMessage == "The helper is running but couldn't install the command-line tools: helper: refused execution of /x: /private/tmp is not root-owned or is group/world-writable. Press Retry in the setup screen.")
+    #expect(runner.errorMessage?.contains("Reinstall privileged helper") == false)
+}
+
+@MainActor
+@Test func missingCLIWithAReachableHelperAndNoAttemptSaysNotAttempted() async {
+    let runner = DiagnoseRunner(
+        runner: FakeRunner(),
+        ntfsmacPath: "/fake/ntfsmac",
+        fileExists: { _ in false },
+        setupContext: { DiagnoseSetupContext(helperReachable: true, stagingDetail: nil) }
+    )
+
+    await runner.run()
+
+    #expect(runner.errorMessage == "The helper is running but couldn't install the command-line tools: not attempted. Press Retry in the setup screen.")
+}
+
+@MainActor
+@Test func missingCLIWithAnUnreachableHelperKeepsTheReinstallAdvice() async {
+    let runner = DiagnoseRunner(
+        runner: FakeRunner(),
+        ntfsmacPath: "/fake/ntfsmac",
+        fileExists: { _ in false },
+        setupContext: { DiagnoseSetupContext(helperReachable: false, stagingDetail: "anything") }
+    )
+
+    await runner.run()
+
+    #expect(runner.errorMessage?.contains("Reinstall privileged helper") == true)
+}
+
 @Test func diagnosticPresentationCoversHiddenRunningResultAndErrorPhases() {
     let report = DiagnoseReport(healthy: true, missingBinaries: 0, quarantinedBinaries: 0, kernelPin: "match", bridge: "up")
     var presentation = DiagnosePanelPresentation()

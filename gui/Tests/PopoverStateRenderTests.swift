@@ -382,6 +382,30 @@ private func renderPopover(
     #expect(size != nil, "CLIMissingView in progress state must render a non-empty image")
 }
 
+@MainActor @Test func cliMissingViewRendersFailedStagingWithReasonWithoutCollapsing() async throws {
+    let installer = HelperInstaller(service: InstalledService())
+    await installer.installIfNeeded()
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/ntfsmac"])
+    checker.check()
+
+    let staging = FakeCLIStaging()
+    staging.stubbedResult = CommandResult(output: "helper: refused execution of /tmp/x/install.sh: /private/tmp is not root-owned or is group/world-writable", exitCode: -1)
+    let stager = CLIAutoStager(helper: staging, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"))
+    await stager.stageIfNeeded()
+    #expect(stager.phase != .staging)
+
+    let appState = AppState()
+    let size = renderPopover(
+        appState: appState,
+        mountController: MountController(helper: FakeHelper(), appState: appState),
+        helperInstaller: installer,
+        cliInstallChecker: checker,
+        cliAutoStager: stager
+    )
+    #expect(size != nil, "CLIMissingView failed state must render a non-empty image")
+    #expect((size?.height ?? 0) > 100)
+}
+
 // Minimal fake runner for render tests: returns a fixed `anylinuxfs list` output so DriveScanner
 // has real parsed drives without spawning a process. Same shape as DriveScannerTests' FakeListRunner.
 private final class SeededListRunner: PrivilegedCommandRunning {
