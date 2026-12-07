@@ -19,12 +19,11 @@ all of these live in [`build/sources.lock`](build/sources.lock).
 | Linux kernel (via libkrunfw) | GPL-2.0 | `github.com/nohajc/libkrunfw` (releases; this is nohajc's fork, not `containers/libkrunfw` upstream) | Prebuilt guest kernel image + modules, downloaded by `build/fetch-prebuilt.sh` into `vendor/kernel/`. Runs as the boot kernel *inside* the disposable libkrun microVM guest — a separate execution context from ntfsmac's own host-side binaries, never linked into them. |
 | [libkrun](https://github.com/containers/libkrun) (branch `stable-1.19.x`) | Apache-2.0 | `github.com/containers/libkrun` | Cargo dependency of `anylinuxfs` (and `vmrunner-sys`), compiled as part of the `anylinuxfs` build above; provides the microVM hypervisor runtime. |
 | [vmnet-helper](https://github.com/nirs/vmnet-helper) | Apache-2.0 | `github.com/nirs/vmnet-helper` (releases) | Apple-signed prebuilt binary, downloaded by `build/fetch-prebuilt.sh` into `vendor/bin/vmnet-helper`, run as a separate host-side helper process to bring up the host-only vmnet bridge. |
-| [gvproxy](https://github.com/containers/gvisor-tap-vsock) (tag `v0.8.9`) | Apache-2.0 | `github.com/containers/gvisor-tap-vsock` | Built from source (Go) by `build/build-gvproxy.sh` into `vendor/bin/gvproxy`, run as a separate host-side process for guest network proxying. |
 | Alpine Linux rootfs base | Mixed (per-package; no single blanket license) | Docker Hub `library/alpine`; exact tag + arm64 digest in `build/sources.lock` | `build/init-rootfs.sh` verifies the approved manifest; scratch-build patches embed the immutable digest-only pull reference in the runtime, and packaging rejects floating references. Only the trimmed package set in `build/alpine-packages.trimmed.txt` is included — see `build/AUDIT.md` for what was cut and why. Each Alpine package carries its own upstream license; consult the [Alpine package license index](https://pkgs.alpinelinux.org/packages) for a given package's specific license if needed.
 
 ## Why aggregation, not linking
 
-- `anylinuxfs`, `gvproxy`, and `vmnet-helper` are separate executables invoked by
+- `anylinuxfs` and `vmnet-helper` are separate executables invoked by
   ntfsmac's CLI/helper via `exec`/process spawn — no shared address space, no
   static or dynamic linking against ntfsmac's own binaries.
 - The Linux kernel + Alpine rootfs run as the guest operating system inside a
@@ -37,4 +36,4 @@ all of these live in [`build/sources.lock`](build/sources.lock).
 If you redistribute a build of ntfsmac, you are responsible for complying with
 each of the above licenses for the corresponding vendored/built artifact (e.g.
 including GPL-3.0/GPL-2.0 source-availability obligations for anylinuxfs and the
-kernel, and Apache-2.0 NOTICE requirements for libkrun/vmnet-helper/gvproxy).
+kernel, and Apache-2.0 NOTICE requirements for libkrun/vmnet-helper).

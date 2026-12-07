@@ -18,7 +18,7 @@
 # was being built here already but only into the ephemeral $CACHE_DIR, never vendored.
 # build/sign.sh signs vendor/bin/init-rootfs with the hypervisor entitlement (it calls
 # Hypervisor.framework directly via vmrunner-sys, same as anylinuxfs) and install.sh /
-# Formula/ntfsmac.rb copy it into $PREFIX/libexec alongside gvproxy/vmnet-helper/vmproxy.
+# Formula/ntfsmac.rb copy it into $PREFIX/libexec alongside vmnet-helper/vmproxy.
 set -uo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
@@ -131,7 +131,7 @@ build_init_rootfs_bin() {
 }
 
 # vendor_init_rootfs_bin — copies the built binary out of the ephemeral cache into
-# vendor/bin/, matching the gvproxy/vmproxy/vmnet-helper convention, then actually runs
+# vendor/bin/, matching the vmproxy/vmnet-helper convention, then actually runs
 # build/sign.sh (previously only a comment's stated intent — nothing in the pipeline called
 # it, so every real build shipped an unentitled init-rootfs that fails to boot its VM with
 # "start vm error: Invalid argument (errno 22)" on real hardware, same root cause as the

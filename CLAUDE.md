@@ -52,10 +52,11 @@ Everything vendored/built comes from these. Use these exact repos — don't subs
 | libkrun (Cargo dep of anylinuxfs + vmrunner-sys) | `https://github.com/containers/libkrun`, branch `stable-1.19.x` | `Cargo.lock` exact commit — not hand-edited |
 | libkrunfw (kernel image + modules, vendored prebuilt) | `https://github.com/nohajc/libkrunfw/releases` — this is nohajc's fork, NOT `containers/libkrunfw` upstream | version + sha256 in `build/sources.lock` |
 | vmnet-helper (Apple-signed, vendored prebuilt) | `https://github.com/nirs/vmnet-helper/releases` | version + sha256 in `build/sources.lock` |
-| gvproxy (built from source, pure Go) | `https://github.com/containers/gvisor-tap-vsock`, tag `v0.8.9` (verify against anylinuxfs's `download-dependencies.sh` for drift before building) | commit in `build/sources.lock` |
 | Alpine rootfs base (pulled by init-rootfs via umoci) | Docker Hub `alpine` image | exact tag + linux/arm64 digest in `build/sources.lock`; scratch-build patches embed the immutable digest-only pull reference in both runtime binaries, and packaging rejects floating defaults |
 
 Don't fetch: `init-freebsd` (containers/libkrun releases) — FreeBSD guest init, not needed for NTFS, do not add to `sources.lock` or `fetch-prebuilt.sh`.
+
+Don't build or ship: `gvproxy` (containers/gvisor-tap-vsock). ntfsmac mounts are vmnet-only and first boot uses libkrun TSI, so it is never started (dropped 2026-12-07, see `build/AUDIT.md`).
 
 ## Dependency trimming — build only what NTFS/CLI/macOS-arm64 needs
 

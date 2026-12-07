@@ -185,14 +185,14 @@ What each line means:
 | `macOS version: <ver>` / `architecture: <arch>` | Must be **13.0+** and `arm64`. An `unsupported` note is fatal. |
 | `network proxy: <url> (source: <source>)` | Reports active network proxy configuration (`direct`, `system`, `config`, or `environment`) with credentials masked. |
 | `privileged helper: installed` | Required by the GUI for privileged mount/network operations. A CLI-only installation can legitimately report `not installed`. |
-| `vendor binaries missing: N` (N > 0) | A vendored binary (`anylinuxfs`/`gvproxy`/`vmnet-helper`/`vmproxy`) wasn't found. Reinstall: `brew reinstall ntfsmac`, or re-run `install.sh`. |
+| `vendor binaries missing: N` (N > 0) | A vendored binary (`anylinuxfs`/`vmnet-helper`/`vmproxy`) wasn't found. Reinstall: `brew reinstall ntfsmac`, or re-run `install.sh`. |
 | `quarantined binaries: N` (N > 0) | Gatekeeper quarantined a vendored binary, so it won't launch. Reinstall (the installer strips the xattr), or clear it: `xattr -dr com.apple.quarantine <path>`. |
 | `kernel pin: mismatch` / `missing` | The pinned `modules.squashfs` kernel image doesn't match `sources.lock`. Reinstall to restore the pinned image. |
 | `anylinuxfs version: <detected> (expected <version>)` | Separates the installed host runtime from the audited source version. A mismatch is degraded and should be repaired by reinstalling. |
 | `Alpine runtime: <state>` | Reports the approved tag/digest and whether the matching versioned cache is complete, missing, legacy, interrupted, or mismatched; Diagnose never downloads or deletes a cache. |
 | `guest ntfs-3g` / `guest nfs-utils` | Reports fixed package-version tokens read from the selected guest cache, or `not installed` / `unavailable` without exposing local paths. |
 | `vmnet bridge: down` | Expected when nothing is mounted; it should read `up` while a volume is mounted. If it stays `down` during a mount, approve the vmnet-helper permission prompt and retry. |
-| `active network helper: <state>` | Uses fixed privacy-safe tokens to distinguish `vmnet`, `gvproxy`, mixed, missing, or unavailable evidence. |
+| `active network helper: <state>` | Uses fixed privacy-safe tokens to distinguish `vmnet`, `gvproxy` (an upstream anylinuxfs loopback helper ntfsmac never uses or ships), mixed, missing, or unavailable evidence. |
 | `NFS transport contract: <state>` | Active ntfsmac mounts are healthy only when they resolve inside the private vmnet pool, route through a bridge, use effective `soft` parameters, and have no loopback NFS listener. |
 | `VPN default route: detected` | A tunnel owns the default route. This is informational; the report does not record which VPN/interface or any address/route details. |
 | `current NFS mount count: N` | Number of active NFS mounts, without their names or paths. |

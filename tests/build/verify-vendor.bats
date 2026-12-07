@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # tests/build/verify-vendor.bats — v-integration acceptance (PLAN.md §6, Phase V exit gate).
 # Real run against the already-built vendor tree — same live-verification pattern as
-# build-all.bats/gvproxy.bats/rootfs.bats. Live 'anylinuxfs list' (VM boot) is
+# build-all.bats/rootfs.bats. Live 'anylinuxfs list' (VM boot) is
 # deliberately out of scope here — see verify-vendor.sh's header.
 
 setup() {
@@ -36,7 +36,7 @@ setup() {
 @test "verify-vendor.sh flags a quarantine xattr as a failure" {
   local bindir fixture
   bindir="$(mktemp -d)"
-  cp "$REPO_ROOT/vendor/bin/anylinuxfs" "$REPO_ROOT/vendor/bin/gvproxy" \
+  cp "$REPO_ROOT/vendor/bin/anylinuxfs" \
      "$REPO_ROOT/vendor/bin/vmnet-helper" "$REPO_ROOT/vendor/bin/vmproxy" \
      "$REPO_ROOT/vendor/bin/init-rootfs" "$bindir/"
   fixture="$bindir/anylinuxfs"

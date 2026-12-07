@@ -45,7 +45,7 @@ copy_profile_files() {
   sed -i '' 's/^ENTRYPOINT_SHA256=.*/ENTRYPOINT_SHA256=0000/' "$WORK/build/sources.lock"
   [ "$(guest_profile_compute "$WORK")" != "$base" ]
   cp "$REPO_ROOT/build/sources.lock" "$WORK/build/sources.lock"
-  sed -i '' 's/^GVPROXY_VERSION=.*/GVPROXY_VERSION=v0.0.0/' "$WORK/build/sources.lock"
+  sed -i '' 's/^VMNET_HELPER_VERSION=.*/VMNET_HELPER_VERSION=v0.0.0/' "$WORK/build/sources.lock"
   [ "$(guest_profile_compute "$WORK")" = "$base" ]
 }
 

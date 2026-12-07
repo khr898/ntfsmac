@@ -138,7 +138,6 @@ go_toolchain() {
 }
 
 @test "every Go build uses the locked toolchain" {
-  grep -q 'use_locked_go_toolchain' "$REPO_ROOT/build/build-gvproxy.sh"
   grep -q 'use_locked_go_toolchain' "$REPO_ROOT/build/init-rootfs.sh"
 }
 

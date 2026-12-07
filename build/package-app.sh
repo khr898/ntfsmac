@@ -119,6 +119,7 @@ main() {
     echo "package-app: HARD-STOP — failed to stage vendor/bin/*" >&2
     exit 1
   fi
+  rm -f "$cli_stage/vendor/bin/gvproxy"  # never ship a gvproxy a pre-trim build left behind
   if ! cp "$REPO_ROOT"/cli/commands/*.sh "$cli_stage/cli/commands/"; then
     echo "package-app: HARD-STOP — failed to stage cli/commands/*.sh" >&2
     exit 1

@@ -11,12 +11,10 @@ setup() {
   FIXTURE_DIR="$(mktemp -d)"
 
   printf '#!/bin/bash\n[[ "${1:-}" == "--version" ]] && echo "anylinuxfs 0.18.0"\nexit 0\n' > "$FIXTURE_DIR/anylinuxfs"
-  printf '#!/bin/bash\n[[ "${1:-}" == "--version" ]] && echo "gvproxy version v0.8.9"\nexit 0\n' > "$FIXTURE_DIR/gvproxy"
   printf '#!/bin/bash\nif [[ "${1:-}" == "--version" ]]; then echo "version: v0.12.0"; echo "commit: 0caef043005c7d9f03422a9914bc9d3d4637dc84"; fi\nexit 0\n' > "$FIXTURE_DIR/vmnet-helper"
   printf '#!/bin/bash\nexit 0\n' > "$FIXTURE_DIR/vmproxy"
-  chmod +x "$FIXTURE_DIR/anylinuxfs" "$FIXTURE_DIR/gvproxy" "$FIXTURE_DIR/vmnet-helper" "$FIXTURE_DIR/vmproxy"
+  chmod +x "$FIXTURE_DIR/anylinuxfs" "$FIXTURE_DIR/vmnet-helper" "$FIXTURE_DIR/vmproxy"
   export NTFSMAC_ANYLINUXFS_BIN="$FIXTURE_DIR/anylinuxfs"
-  export NTFSMAC_GVPROXY_BIN="$FIXTURE_DIR/gvproxy"
   export NTFSMAC_VMNET_HELPER_BIN="$FIXTURE_DIR/vmnet-helper"
   export NTFSMAC_VMPROXY_BIN="$FIXTURE_DIR/vmproxy"
   export NTFSMAC_HELPER_PATH_OVERRIDE="$FIXTURE_DIR/ntfsmac-helper"
@@ -46,8 +44,6 @@ setup() {
   printf 'VMPROXY_VERSION=0.18.0\n' >> "$FIXTURE_DIR/sources.lock"
   printf 'LIBKRUN_VERSION=1.19.3\n' >> "$FIXTURE_DIR/sources.lock"
   printf 'LIBKRUNFW_VERSION=v6.12.62-rev1\n' >> "$FIXTURE_DIR/sources.lock"
-  printf 'GVPROXY_VERSION=v0.8.9\n' >> "$FIXTURE_DIR/sources.lock"
-  printf 'GVPROXY_COMMIT=9cfc86f66679ef0feed0f20ba1df558fe2bef5c6\n' >> "$FIXTURE_DIR/sources.lock"
   printf 'VMNET_HELPER_VERSION=v0.12.0\n' >> "$FIXTURE_DIR/sources.lock"
   export NTFSMAC_SOURCES_LOCK="$FIXTURE_DIR/sources.lock"
   export NTFSMAC_VENDOR_KERNEL_DIR="$FIXTURE_DIR/kernel"
@@ -110,7 +106,7 @@ write_guest_versions() {
   run "$SCRIPT" --json
   [ "$status" -eq 0 ]
   [[ "$output" == \{*\} ]] || false
-  [[ "$output" == *'"diagnostic_schema":6'* ]] || false
+  [[ "$output" == *'"diagnostic_schema":7'* ]] || false
   [[ "$output" == *'"root_resolution":"ok"'* ]] || false
   [[ "$output" == *'"healthy":true'* ]] || false
   [[ "$output" == *"\"ntfsmac_version\":\"$EXPECTED_VERSION\""* ]] || false
@@ -126,8 +122,7 @@ write_guest_versions() {
   [[ "$output" == *'"vmproxy_source_version":"0.18.0"'* ]] || false
   [[ "$output" == *'"libkrun_version":"1.19.3"'* ]] || false
   [[ "$output" == *'"libkrunfw_version":"v6.12.62-rev1"'* ]] || false
-  [[ "$output" == *'"gvproxy_version":"v0.8.9"'* ]] || false
-  [[ "$output" == *'"gvproxy_version_status":"match"'* ]] || false
+  [[ "$output" != *'gvproxy_version'* ]] || false
   [[ "$output" == *'"vmnet_helper_version":"v0.12.0"'* ]] || false
   [[ "$output" == *'"vmnet_helper_version_status":"match"'* ]] || false
   [[ "$output" == *'"vmnet_helper_source_commit":"0caef043005c7d9f03422a9914bc9d3d4637dc84"'* ]] || false
@@ -307,13 +302,13 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
 }
 
 @test "a vendor version mismatch is explicit and degrades health" {
-  printf '#!/bin/bash\n[[ "${1:-}" == "--version" ]] && echo "gvproxy version v9.9.9"\nexit 0\n' > "$FIXTURE_DIR/gvproxy"
-  chmod +x "$FIXTURE_DIR/gvproxy"
+  printf '#!/bin/bash\n[[ "${1:-}" == "--version" ]] && echo "version: v9.9.9"\nexit 0\n' > "$FIXTURE_DIR/vmnet-helper"
+  chmod +x "$FIXTURE_DIR/vmnet-helper"
   run "$SCRIPT" --json
   [ "$status" -ne 0 ]
-  [[ "$output" == *'"gvproxy_version":"v9.9.9"'* ]] || false
-  [[ "$output" == *'"gvproxy_expected_version":"v0.8.9"'* ]] || false
-  [[ "$output" == *'"gvproxy_version_status":"mismatch"'* ]] || false
+  [[ "$output" == *'"vmnet_helper_version":"v9.9.9"'* ]] || false
+  [[ "$output" == *'"vmnet_helper_expected_version":"v0.12.0"'* ]] || false
+  [[ "$output" == *'"vmnet_helper_version_status":"mismatch"'* ]] || false
   [[ "$output" == *'"healthy":false'* ]]
 }
 
@@ -346,14 +341,14 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
 
 @test "--json names failing components without exposing local paths or network identity" {
   rm "$FIXTURE_DIR/vmproxy"
-  xattr -w com.apple.quarantine "0083;00000000;Safari;" "$FIXTURE_DIR/gvproxy"
+  xattr -w com.apple.quarantine "0083;00000000;Safari;" "$FIXTURE_DIR/vmnet-helper"
   export NTFSMAC_DEFAULT_INTERFACE_OVERRIDE="utun7"
   export NTFSMAC_NFS_MOUNT_COUNT_OVERRIDE="2"
 
   run "$SCRIPT" --json
   [ "$status" -ne 0 ]
   [[ "$output" == *'"missing_components":["vmproxy"]'* ]] || false
-  [[ "$output" == *'"quarantined_components":["gvproxy"]'* ]] || false
+  [[ "$output" == *'"quarantined_components":["vmnet-helper"]'* ]] || false
   [[ "$output" == *'"vpn_default_route":true'* ]] || false
   [[ "$output" == *'"nfs_mount_count":2'* ]] || false
   [[ "$output" != *"$FIXTURE_DIR"* ]] || false
@@ -465,14 +460,13 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
 }
 
 @test "falls back to \$PREFIX/libexec when a binary isn't on PATH (install.sh layout, not PATH by design)" {
-  # Real install.sh layout: gvproxy/vmnet-helper/vmproxy live in libexec, never on PATH.
+  # Real install.sh layout: vmnet-helper/vmproxy live in libexec, never on PATH.
   # Without an env override or PATH entry, the old PATH-only check misreported these as
   # missing on every correctly-installed system.
-  unset NTFSMAC_GVPROXY_BIN NTFSMAC_VMNET_HELPER_BIN NTFSMAC_VMPROXY_BIN
+  unset NTFSMAC_VMNET_HELPER_BIN NTFSMAC_VMPROXY_BIN
   local prefix_dir="$FIXTURE_DIR/prefix"
   mkdir -p "$prefix_dir/bin" "$prefix_dir/libexec"
   cp "$FIXTURE_DIR/anylinuxfs" "$prefix_dir/bin/anylinuxfs"
-  cp "$FIXTURE_DIR/gvproxy" "$prefix_dir/libexec/gvproxy"
   cp "$FIXTURE_DIR/vmnet-helper" "$prefix_dir/libexec/vmnet-helper"
   cp "$FIXTURE_DIR/vmproxy" "$prefix_dir/libexec/vmproxy"
   export NTFSMAC_PREFIX="$prefix_dir"
@@ -509,7 +503,6 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
 
   # binaries
   cp "$FIXTURE_DIR/anylinuxfs" "$custom_prefix/bin/anylinuxfs"
-  cp "$FIXTURE_DIR/gvproxy" "$custom_prefix/libexec/gvproxy"
   cp "$FIXTURE_DIR/vmnet-helper" "$custom_prefix/libexec/vmnet-helper"
   cp "$FIXTURE_DIR/vmproxy" "$custom_prefix/libexec/vmproxy"
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# cli/lib/resolve-vendor-bin.sh — locates a vendored binary (anylinuxfs, gvproxy,
+# cli/lib/resolve-vendor-bin.sh — locates a vendored binary (anylinuxfs,
 # vmnet-helper, vmproxy) without relying on PATH. install.sh puts anylinuxfs at
 # $PREFIX/bin and the rest at $PREFIX/libexec (install_binaries()); the homebrew tap
 # Formula uses the same layout under $HOMEBREW_OPT_PREFIX. Neither the GUI's privileged

@@ -25,10 +25,6 @@ public struct DiagnoseReport: Codable, Equatable, Sendable {
     public let vmproxySourceVersion: String?
     public let libkrunVersion: String?
     public let libkrunfwVersion: String?
-    public let gvproxyVersion: String?
-    public let gvproxyExpectedVersion: String?
-    public let gvproxyVersionStatus: String?
-    public let gvproxySourceCommit: String?
     public let vmnetHelperVersion: String?
     public let vmnetHelperExpectedVersion: String?
     public let vmnetHelperVersionStatus: String?
@@ -67,10 +63,6 @@ public struct DiagnoseReport: Codable, Equatable, Sendable {
         case vmproxySourceVersion = "vmproxy_source_version"
         case libkrunVersion = "libkrun_version"
         case libkrunfwVersion = "libkrunfw_version"
-        case gvproxyVersion = "gvproxy_version"
-        case gvproxyExpectedVersion = "gvproxy_expected_version"
-        case gvproxyVersionStatus = "gvproxy_version_status"
-        case gvproxySourceCommit = "gvproxy_source_commit"
         case vmnetHelperVersion = "vmnet_helper_version"
         case vmnetHelperExpectedVersion = "vmnet_helper_expected_version"
         case vmnetHelperVersionStatus = "vmnet_helper_version_status"
@@ -122,10 +114,6 @@ public struct DiagnoseReport: Codable, Equatable, Sendable {
             vmproxySourceVersion: nil,
             libkrunVersion: nil,
             libkrunfwVersion: nil,
-            gvproxyVersion: nil,
-            gvproxyExpectedVersion: nil,
-            gvproxyVersionStatus: nil,
-            gvproxySourceCommit: nil,
             vmnetHelperVersion: nil,
             vmnetHelperExpectedVersion: nil,
             vmnetHelperVersionStatus: nil,
@@ -166,10 +154,6 @@ public struct DiagnoseReport: Codable, Equatable, Sendable {
         vmproxySourceVersion: String? = nil,
         libkrunVersion: String? = nil,
         libkrunfwVersion: String? = nil,
-        gvproxyVersion: String? = nil,
-        gvproxyExpectedVersion: String? = nil,
-        gvproxyVersionStatus: String? = nil,
-        gvproxySourceCommit: String? = nil,
         vmnetHelperVersion: String? = nil,
         vmnetHelperExpectedVersion: String? = nil,
         vmnetHelperVersionStatus: String? = nil,
@@ -202,10 +186,6 @@ public struct DiagnoseReport: Codable, Equatable, Sendable {
         self.vmproxySourceVersion = vmproxySourceVersion
         self.libkrunVersion = libkrunVersion
         self.libkrunfwVersion = libkrunfwVersion
-        self.gvproxyVersion = gvproxyVersion
-        self.gvproxyExpectedVersion = gvproxyExpectedVersion
-        self.gvproxyVersionStatus = gvproxyVersionStatus
-        self.gvproxySourceCommit = gvproxySourceCommit
         self.vmnetHelperVersion = vmnetHelperVersion
         self.vmnetHelperExpectedVersion = vmnetHelperExpectedVersion
         self.vmnetHelperVersionStatus = vmnetHelperVersionStatus

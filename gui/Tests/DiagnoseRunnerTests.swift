@@ -73,7 +73,7 @@ private final class FakeRunner: PrivilegedCommandRunning {
     #expect(rows.first(where: { $0.id == "anylinuxfs" })?.value == "0.18.0 · 8aa9ccd6504e")
     #expect(rows.first(where: { $0.id == "alpine" })?.value == "3.23.5 · sha256:d858bb544263…")
     #expect(rows.first(where: { $0.id == "guest_versions" })?.value == "Alpine 3.23.5 · ntfs-3g 2026.2.25-r0 · nfs-utils 2.6.4-r6")
-    #expect(rows.first(where: { $0.id == "network_tools" })?.value == "gvproxy v0.8.9 · vmnet-helper v0.12.0")
+    #expect(rows.first(where: { $0.id == "network_tools" })?.value == "vmnet-helper v0.12.0")
     #expect(rows.first(where: { $0.id == "transport" })?.value == "Private vmnet path")
     #expect(rows.first(where: { $0.id == "vpn" })?.value == "Default route uses a tunnel")
     #expect(rows.first(where: { $0.id == "mounts" })?.value == "1 active")

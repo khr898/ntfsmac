@@ -78,7 +78,7 @@ prepare_build_copy() {
 # creating the mount-point directory first. Alpine's lvm2 package does not ship
 # those two subdirectories (lvm tools create them lazily on first use), so
 # `mount -t tmpfs tmpfs /etc/lvm/archive` fails with "mount point does not exist",
-# vmproxy bails, the guest VM exits 1, gvproxy tears down, and the host reports
+# vmproxy bails, the guest VM exits 1, the network helper tears down, and the host reports
 # "NFS server not ready" / "anylinuxfs reported success but no NFS mount is
 # present" — every mount attempt fails. Root-cause fix in the one shared function
 # every tmpfs target already routes through (not a special case for lvm's two
@@ -252,9 +252,10 @@ run_tests() {
 }
 
 main() {
-  echo "build-all: orchestrating fetch-prebuilt, build-gvproxy, init-rootfs first"
+  echo "build-all: orchestrating fetch-prebuilt, init-rootfs first"
   "$REPO_ROOT/build/fetch-prebuilt.sh" || { echo "build-all: HARD-STOP — fetch-prebuilt.sh failed" >&2; exit 1; }
-  "$REPO_ROOT/build/build-gvproxy.sh" || { echo "build-all: HARD-STOP — build-gvproxy.sh failed" >&2; exit 1; }
+  # gvproxy is no longer built (ntfsmac mounts are vmnet-only); drop a copy an older build left.
+  rm -f "$REPO_ROOT/vendor/bin/gvproxy"
   "$REPO_ROOT/build/init-rootfs.sh" || true  # non-fatal: see build/AUDIT.md — vmproxy-embed gap resolves after this unit builds vmproxy
 
   prepare_build_copy || exit 1

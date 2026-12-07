@@ -11,9 +11,8 @@ setup() {
   # Real Mach-O fixtures (codesign needs a real binary, not an arbitrary file) — copy
   # actual system binaries under the fixed names sign.sh/verify-signature.sh expect.
   cp /bin/echo "$BIN_DIR/anylinuxfs"
-  cp /bin/cat "$BIN_DIR/gvproxy"
   cp /bin/ls "$BIN_DIR/init-rootfs"
-  chmod +x "$BIN_DIR/anylinuxfs" "$BIN_DIR/gvproxy" "$BIN_DIR/init-rootfs"
+  chmod +x "$BIN_DIR/anylinuxfs" "$BIN_DIR/init-rootfs"
 
   export NTFSMAC_VENDOR_BIN_DIR="$BIN_DIR"
 }
@@ -36,7 +35,6 @@ teardown() {
   run "$VERIFY_SCRIPT"
   [ "$status" -eq 0 ]
   [[ "$output" == *"OK — $BIN_DIR/anylinuxfs"* ]] || false
-  [[ "$output" == *"OK — $BIN_DIR/gvproxy"* ]] || false
   [[ "$output" == *"OK — $BIN_DIR/init-rootfs"* ]]
 }
 
@@ -45,7 +43,7 @@ teardown() {
   [ "$status" -ne 0 ]
 }
 
-@test "anylinuxfs and init-rootfs get the hypervisor entitlement embedded; gvproxy does not" {
+@test "anylinuxfs and init-rootfs get the hypervisor entitlement embedded" {
   run "$SIGN_SCRIPT"
   [ "$status" -eq 0 ]
 
@@ -53,10 +51,7 @@ teardown() {
   [[ "$output" == *"com.apple.security.hypervisor"* ]] || false
 
   run codesign -d --entitlements - --xml "$BIN_DIR/init-rootfs"
-  [[ "$output" == *"com.apple.security.hypervisor"* ]] || false
-
-  run codesign -d --entitlements - --xml "$BIN_DIR/gvproxy"
-  [[ "$output" != *"com.apple.security.hypervisor"* ]]
+  [[ "$output" == *"com.apple.security.hypervisor"* ]]
 }
 
 @test "verify-signature.sh confirms the hypervisor entitlement is present" {
@@ -85,7 +80,7 @@ teardown() {
 }
 
 @test "verify-signature.sh fails on a missing binary" {
-  rm "$BIN_DIR/gvproxy"
+  rm "$BIN_DIR/init-rootfs"
   run "$VERIFY_SCRIPT"
   [ "$status" -ne 0 ]
   [[ "$output" == *"missing"* ]]

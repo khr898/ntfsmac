@@ -8,8 +8,6 @@ setup() {
 }
 
 @test "Go builds use -trimpath and drop symbol tables" {
-  run grep -E 'go build -trimpath .*-ldflags="-s -w"' "$REPO_ROOT/build/build-gvproxy.sh"
-  [ "$status" -eq 0 ]
   run grep -E 'go build -trimpath .*-ldflags="-w -s"' "$REPO_ROOT/build/init-rootfs.sh"
   [ "$status" -eq 0 ]
 }
@@ -30,7 +28,7 @@ setup() {
 
 @test "built binaries in vendor/bin embed no home-directory paths" {
   local found=0 bin
-  for bin in anylinuxfs vmproxy gvproxy init-rootfs; do
+  for bin in anylinuxfs vmproxy init-rootfs; do
     [ -f "$REPO_ROOT/vendor/bin/$bin" ] || continue
     found=1
     if strings "$REPO_ROOT/vendor/bin/$bin" | grep -qE "^/Users/|/Users/[^/]+/"; then

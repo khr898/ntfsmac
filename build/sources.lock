@@ -45,13 +45,10 @@ VMNET_HELPER_VERSION=v0.12.0
 VMNET_HELPER_ASSET=vmnet-helper.tar.gz
 VMNET_HELPER_SHA256=0f123c29565e36278aca57e13917d3a7db098e8c1552389f9332331c9dfc6381
 
-# gvproxy — built from source per PLAN.md §V (anylinuxfs itself uses a prebuilt "gvproxy-darwin"
-# binary via download-dependencies.sh; ntfsmac builds from source instead — locked decision,
-# not a drift bug). https://github.com/containers/gvisor-tap-vsock, tag v0.8.9.
-GVPROXY_VERSION=v0.8.9
-GVPROXY_COMMIT=9cfc86f66679ef0feed0f20ba1df558fe2bef5c6
+# gvproxy is not built or shipped: every ntfsmac mount forces `--net-helper vmnet` and first-boot
+# guest setup uses libkrun TSI, so anylinuxfs never starts it (maintainer decision 2026-12-07).
 
-# Go toolchain for every Go build (gvproxy, init-rootfs) and CI — exact release, exported as
+# Go toolchain for every Go build (init-rootfs) and CI — exact release, exported as
 # GOTOOLCHAIN by build/lib/dependency-pins.sh. Without it local builds fell back to each go.mod's
 # minimum (go1.25.0 / go1.25.7) and inherited their stdlib CVEs (T13 finding D2).
 GO_TOOLCHAIN=go1.27.4

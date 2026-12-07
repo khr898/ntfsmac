@@ -3,7 +3,7 @@
 #
 # Runs the real build (network pull of alpine at the locked tag+digest, real cargo/go
 # build of a patched init-rootfs) — same live-verification pattern as fetch-prebuilt.bats
-# and gvproxy.bats. Greps the generated vm-setup.sh (the package manifest for this rootfs
+# and verify-vendor.bats. Greps the generated vm-setup.sh (the package manifest for this rootfs
 # — see build/init-rootfs.sh's header for why full VM-boot package installation isn't
 # reachable yet: it needs vendor/bin/vmproxy, a v-anylinuxfs-build artifact) for our
 # trimmed package list: ntfs-3g and nfs-utils (which provides rpc.nfsd) present; every

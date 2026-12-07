@@ -14,8 +14,6 @@
 # vendor/src/anylinuxfs/anylinuxfs.entitlements — though that file has a real typo,
 # "com.apple.security.cs.disable-library-validationr" (trailing "r"), which silently
 # no-ops the key. Our copy fixes the spelling; not a byte-for-byte vendor of theirs.
-# gvproxy needs neither entitlement — plain ad-hoc, no plist.
-#
 # init-rootfs gets the same entitlements as anylinuxfs: it calls Hypervisor.framework
 # directly via vmrunner-sys/vmrunner.go (cgo) to boot the VM itself on first rootfs
 # init — same real requirement as anylinuxfs, confirmed by reading vmrunner.go's
@@ -33,7 +31,7 @@ REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." &>/dev/null && pwd)"
 BIN_DIR="${NTFSMAC_VENDOR_BIN_DIR:-$REPO_ROOT/vendor/bin}"
 ENTITLEMENTS="${NTFSMAC_ANYLINUXFS_ENTITLEMENTS:-$SCRIPT_DIR/entitlements/anylinuxfs.entitlements}"
 
-SIGNABLE=(anylinuxfs gvproxy init-rootfs)
+SIGNABLE=(anylinuxfs init-rootfs)
 
 main() {
   local bin path failed=0

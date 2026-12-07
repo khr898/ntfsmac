@@ -5,7 +5,7 @@
 # 1. CARGO_SECURITY_PINS: applied to a build-cache copy of an anylinuxfs crate. The submodule's own
 #    Cargo.lock is never edited: build-all.sh and init-rootfs.sh copy each crate into a cache dir
 #    first, and this runs on that copy.
-# 2. GO_TOOLCHAIN: the exact Go release every Go build uses (gvproxy, init-rootfs), instead of
+# 2. GO_TOOLCHAIN: the exact Go release every Go build uses (init-rootfs), instead of
 #    whatever `go` is on PATH or the go.mod minimum that GOTOOLCHAIN=auto would pick.
 #
 # Each cargo pin is `crate@exact-version`. A pin only applies to lockfiles that contain the crate. After

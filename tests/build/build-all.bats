@@ -2,8 +2,8 @@
 # tests/build/build-all.bats — v-anylinuxfs-build acceptance (PLAN.md §6).
 #
 # Runs the real build (real cargo builds of anylinuxfs + vmproxy, real cargo test for all
-# three crates, orchestrates fetch-prebuilt/build-gvproxy/init-rootfs) — same
-# live-verification pattern as gvproxy.bats/rootfs.bats/fetch-prebuilt.bats. Slow (full
+# three crates, orchestrates fetch-prebuilt/init-rootfs) — same
+# live-verification pattern as rootfs.bats/fetch-prebuilt.bats. Slow (full
 # release build from a clean cache dir); not mocked, since the acceptance criteria are a
 # real arm64 anylinuxfs binary and real cargo test output.
 

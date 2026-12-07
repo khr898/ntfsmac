@@ -27,7 +27,7 @@ fail() { echo "verify-vendor: FAIL — $1" >&2; }
 
 check_binaries_present() {
   local ok=0
-  for bin in anylinuxfs gvproxy vmnet-helper vmproxy init-rootfs; do
+  for bin in anylinuxfs vmnet-helper vmproxy init-rootfs; do
     if [[ ! -x "$BIN_DIR/$bin" ]]; then
       fail "$BIN_DIR/$bin missing or not executable"
       ok=1
@@ -38,7 +38,7 @@ check_binaries_present() {
 
 check_host_binaries_arm64() {
   local ok=0
-  for bin in anylinuxfs gvproxy init-rootfs; do
+  for bin in anylinuxfs init-rootfs; do
     if ! grep -q "arm64" < <(file "$BIN_DIR/$bin"); then
       fail "$BIN_DIR/$bin is not arm64"
       ok=1
@@ -73,7 +73,7 @@ check_no_freebsd_artifacts() {
 check_no_quarantine_xattr() {
   local ok=0
   local target
-  for target in "$BIN_DIR"/anylinuxfs "$BIN_DIR"/gvproxy "$BIN_DIR"/vmnet-helper "$BIN_DIR"/vmproxy "$BIN_DIR"/init-rootfs; do
+  for target in "$BIN_DIR"/anylinuxfs "$BIN_DIR"/vmnet-helper "$BIN_DIR"/vmproxy "$BIN_DIR"/init-rootfs; do
     if xattr -p com.apple.quarantine "$target" >/dev/null 2>&1; then
       fail "$target carries com.apple.quarantine"
       ok=1

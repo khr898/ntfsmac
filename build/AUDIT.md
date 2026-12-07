@@ -188,6 +188,16 @@ both) — ntfsmac's `v-fetch-prebuilt` must **not** replicate the `init-freebsd`
 `v-gvproxy` deliberately builds from source instead of using the prebuilt `gvproxy-darwin`
 binary. Neither is a deviation from PLAN.md; both are the plan working as intended.
 
+**Update 2026-12-07 — gvproxy dropped entirely (maintainer decision).** Traced in the pinned
+source: every ntfsmac mount passes `--net-helper vmnet` (an explicit choice beats any config
+preference and the shared-volume override in `NetHelper::bind_addr_override`), and first-boot
+guest setup runs `init-rootfs -n <dns>` over libkrun TSI. anylinuxfs only spawns gvproxy for
+`NetHelper::GvProxy` (`cmd_mount.rs` start_gvproxy, `main.rs` shell `--no-tsi`) and the cut
+FreeBSD bootstrap, so gvproxy is on no ntfsmac transfer path and dropping it cannot change
+transfer speed. Removed: `build/build-gvproxy.sh`, its `sources.lock` pin, signing, vendor
+checks, install/DMG/formula copies (stale copies are deleted), and diagnose's version check
+(schema 7). Diagnose still flags a running gvproxy as a loopback transport. 12.7 MB less shipped.
+
 ## `v-alpine-rootfs` build environment findings (2026-07-10)
 
 Building `vmrunner-sys` (Rust, a `v-alpine-rootfs` dependency via the patched

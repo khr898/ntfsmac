@@ -7,7 +7,7 @@
 # macOS retaining stale code-signature state on an in-place update. It does not change Gatekeeper,
 # SIP, provenance, or any system-wide policy. Verifies anylinuxfs's ad-hoc signature before
 # enabling it (build-all.sh already `codesign -s -`
-# signs anylinuxfs; gvproxy/vmnet-helper/vmproxy get formally signed by 2-signing, the
+# signs anylinuxfs; vmnet-helper/vmproxy get formally signed by 2-signing, the
 # next unit — not duplicated here). NTFSMAC_REPO defaults to khr898/ntfsmac (L10 — the
 # repo owner placeholder must never appear literally in this file).
 set -uo pipefail
@@ -114,10 +114,12 @@ install_binaries() {
   install_runtime_file "$REPO_ROOT/vendor/bin/anylinuxfs" "$PREFIX/bin/anylinuxfs" || return 1
 
   local bin
-  for bin in gvproxy vmnet-helper vmproxy init-rootfs; do
+  for bin in vmnet-helper vmproxy init-rootfs; do
     [[ -f "$REPO_ROOT/vendor/bin/$bin" ]] || continue
     install_runtime_file "$REPO_ROOT/vendor/bin/$bin" "$PREFIX/libexec/$bin" || return 1
   done
+  # gvproxy is no longer shipped (mounts are vmnet-only); drop the copy older installs left.
+  rm -f "$PREFIX/libexec/gvproxy"
 
   if [[ -f "$REPO_ROOT/vendor/kernel/Image" ]]; then
     cp "$REPO_ROOT/vendor/kernel/Image" "$PREFIX/libexec/Image" || return 1

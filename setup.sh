@@ -21,7 +21,7 @@ git submodule update --init --recursive
 
 echo ""
 echo "--- Building vendored binaries (build/build-all.sh) ---"
-echo "This fetches libkrunfw/vmnet-helper, builds gvproxy, anylinuxfs, and vmproxy from"
+echo "This fetches libkrunfw/vmnet-helper, builds anylinuxfs, vmproxy, and init-rootfs from"
 echo "source (cargo + go), and can take a while on first run."
 "$REPO_ROOT/build/build-all.sh"
 

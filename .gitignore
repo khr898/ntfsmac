@@ -19,7 +19,6 @@ target/
 Cargo.lock.bak
 
 # Go
-/build/build-gvproxy/bin/
 /build/.cache/
 
 # Swift

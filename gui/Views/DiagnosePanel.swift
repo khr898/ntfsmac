@@ -306,15 +306,12 @@ public enum DiagnoseSummary {
     }
 
     private static func networkToolsRow(_ report: DiagnoseReport) -> DiagnoseSummaryRow? {
-        guard report.gvproxyVersion != nil || report.vmnetHelperVersion != nil else { return nil }
-        let statuses = [versionStatus(report.gvproxyVersionStatus), versionStatus(report.vmnetHelperVersionStatus)]
-        let status: DiagnoseStatus = statuses.contains(.warning)
-            ? .warning
-            : (statuses.allSatisfy { $0 == .healthy } ? .healthy : .unavailable)
+        guard report.vmnetHelperVersion != nil else { return nil }
+        let status = versionStatus(report.vmnetHelperVersionStatus)
         return .init(
             id: "network_tools",
             label: "Network tools",
-            value: "gvproxy \(displayVersion(report.gvproxyVersion)) · vmnet-helper \(displayVersion(report.vmnetHelperVersion))",
+            value: "vmnet-helper \(displayVersion(report.vmnetHelperVersion))",
             status: status,
             explanation: "Detected versions of the host networking tools, compared with the versions approved by this build."
         )

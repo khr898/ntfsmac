@@ -29,7 +29,7 @@ teardown() {
   [ "$status" -eq 0 ]
   [ -x "$PREFIX_DIR/bin/anylinuxfs" ]
   [ -x "$PREFIX_DIR/bin/ntfsmac" ]
-  [ -x "$PREFIX_DIR/libexec/gvproxy" ]
+  [ ! -e "$PREFIX_DIR/libexec/gvproxy" ]
   [ -x "$PREFIX_DIR/libexec/vmnet-helper" ]
   [ -x "$PREFIX_DIR/libexec/vmproxy" ]
   [ -x "$PREFIX_DIR/libexec/init-rootfs" ]
@@ -79,7 +79,7 @@ STUB
   run "$SCRIPT"
   [ "$status" -eq 0 ]
   run ! xattr -p com.apple.quarantine "$PREFIX_DIR/bin/anylinuxfs" >/dev/null 2>&1
-  run ! xattr -p com.apple.quarantine "$PREFIX_DIR/libexec/gvproxy" >/dev/null 2>&1
+  run ! xattr -p com.apple.quarantine "$PREFIX_DIR/libexec/vmnet-helper" >/dev/null 2>&1
 }
 
 @test "runtime update atomically replaces the signed executable inode" {
@@ -134,7 +134,7 @@ STUB
   [ "$status" -eq 0 ]
   run "$PREFIX_DIR/bin/ntfsmac" diagnose --json
   [[ "$output" == \{*\} ]] || false
-  [[ "$output" == *'"diagnostic_schema":6'* ]] || false
+  [[ "$output" == *'"diagnostic_schema":7'* ]] || false
   [[ "$output" == *"\"ntfsmac_version\":\"$EXPECTED_RELEASE\""* ]]
 }
 

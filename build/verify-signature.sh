@@ -11,7 +11,7 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." &>/dev/null && pwd)"
 BIN_DIR="${NTFSMAC_VENDOR_BIN_DIR:-$REPO_ROOT/vendor/bin}"
 
-SIGNABLE=(anylinuxfs gvproxy init-rootfs)
+SIGNABLE=(anylinuxfs init-rootfs)
 
 verify_one() {
   local path="$1"

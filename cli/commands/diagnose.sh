@@ -18,7 +18,7 @@ if [[ -r "$VERSION_LIB" ]]; then
 else
   NTFSMAC_VERSION="unknown"
   NTFSMAC_BUILD_VERSION="unknown"
-  NTFSMAC_DIAGNOSTIC_SCHEMA_VERSION="6"
+  NTFSMAC_DIAGNOSTIC_SCHEMA_VERSION="7"
 fi
 # Same two candidates helper/HelperProtocol.swift's resolveNtfsmacPrefix() checks (bash and
 # Swift can't share source — kept in sync deliberately, same pattern as list-drives.sh's own
@@ -39,7 +39,6 @@ done
 env_override_for() {
   case "$1" in
     anylinuxfs) printf '%s' "${NTFSMAC_ANYLINUXFS_BIN:-}" ;;
-    gvproxy) printf '%s' "${NTFSMAC_GVPROXY_BIN:-}" ;;
     vmnet-helper) printf '%s' "${NTFSMAC_VMNET_HELPER_BIN:-}" ;;
     vmproxy) printf '%s' "${NTFSMAC_VMPROXY_BIN:-}" ;;
   esac
@@ -60,7 +59,7 @@ resolve_bin() {
     return 0
   fi
 
-  # gvproxy/vmnet-helper/vmproxy live in $PREFIX/libexec by design (install.sh, Formula) —
+  # vmnet-helper/vmproxy live in $PREFIX/libexec by design (install.sh, Formula) —
   # never on PATH. Checking only `command -v` reported them "missing" on every correctly
   # installed system; check both real install layouts (fixed prefix, homebrew tap) before
   # giving up.
@@ -102,7 +101,7 @@ check_vendor_binaries() {
   MISSING_COMPONENTS=""
   QUARANTINED_COMPONENTS=""
   local name bin
-  for name in anylinuxfs gvproxy vmnet-helper vmproxy; do
+  for name in anylinuxfs vmnet-helper vmproxy; do
     bin="$(resolve_bin "$name")"
     if [[ -z "$bin" || ! -x "$bin" ]]; then
       MISSING_BINS=$((MISSING_BINS + 1))
@@ -237,7 +236,6 @@ component_version() {
   output="$("$bin" --version 2>&1)" || true
   case "$name" in
     anylinuxfs) value="$(printf '%s\n' "$output" | awk '$1 == "anylinuxfs" { print $2; exit }')" ;;
-    gvproxy) value="$(printf '%s\n' "$output" | awk '$1 == "gvproxy" && $2 == "version" { print $3; exit }')" ;;
     vmnet-helper) value="$(printf '%s\n' "$output" | awk -F': *' '$1 == "version" { print $2; exit }')" ;;
     *) value="" ;;
   esac
@@ -345,8 +343,6 @@ check_alpine_runtime() {
   VMPROXY_SOURCE_VERSION="unknown"
   LIBKRUN_VERSION="unknown"
   LIBKRUNFW_VERSION="unknown"
-  GVPROXY_EXPECTED_VERSION="unknown"
-  GVPROXY_SOURCE_COMMIT="unknown"
   VMNET_HELPER_EXPECTED_VERSION="unknown"
   if [[ ! -r "$lock_lib" || ! -r "$runtime_lib" ]]; then
     return 1
@@ -364,8 +360,6 @@ check_alpine_runtime() {
   VMPROXY_SOURCE_VERSION="$(lock_value_or_unknown VMPROXY_VERSION)"
   LIBKRUN_VERSION="$(lock_value_or_unknown LIBKRUN_VERSION)"
   LIBKRUNFW_VERSION="$(lock_value_or_unknown LIBKRUNFW_VERSION)"
-  GVPROXY_EXPECTED_VERSION="$(lock_value_or_unknown GVPROXY_VERSION)"
-  GVPROXY_SOURCE_COMMIT="$(lock_value_or_unknown GVPROXY_COMMIT)"
   VMNET_HELPER_EXPECTED_VERSION="$(lock_value_or_unknown VMNET_HELPER_VERSION)"
 
   local runtime_home
@@ -721,7 +715,6 @@ main() {
   local helper_installed=0 helper_status="not_installed" vpn_default_route=0
   local helper_json vpn_json missing_json quarantined_json healthy_json
   local anylinuxfs_version anylinuxfs_version_status
-  local gvproxy_version gvproxy_version_status
   local vmnet_helper_version vmnet_helper_version_status vmnet_helper_source_commit
   MISSING_BINS=0
   QUARANTINED_BINS=0
@@ -746,8 +739,6 @@ main() {
   check_security_sessions
   anylinuxfs_version="$(component_version anylinuxfs)"
   anylinuxfs_version_status="$(version_status "$anylinuxfs_version" "$ANYLINUXFS_EXPECTED_VERSION")"
-  gvproxy_version="$(component_version gvproxy)"
-  gvproxy_version_status="$(version_status "$gvproxy_version" "$GVPROXY_EXPECTED_VERSION")"
   vmnet_helper_version="$(component_version vmnet-helper)"
   vmnet_helper_version_status="$(version_status "$vmnet_helper_version" "$VMNET_HELPER_EXPECTED_VERSION")"
   vmnet_helper_source_commit="$(vmnet_helper_commit)"
@@ -775,7 +766,6 @@ main() {
     *) healthy=0 ;;
   esac
   [[ "$anylinuxfs_version_status" == "mismatch" ]] && healthy=0
-  [[ "$gvproxy_version_status" == "mismatch" ]] && healthy=0
   [[ "$vmnet_helper_version_status" == "mismatch" ]] && healthy=0
   case "$nfs_transport_contract" in
     loopback_proxy|ambiguous|unverified) healthy=0 ;;
@@ -799,14 +789,13 @@ main() {
     [[ "$vpn_default_route" -eq 1 ]] && vpn_json=true || vpn_json=false
     missing_json="$(component_json_array "$MISSING_COMPONENTS")"
     quarantined_json="$(component_json_array "$QUARANTINED_COMPONENTS")"
-    printf '{"diagnostic_schema":%s,"healthy":%s,"ntfsmac_version":"%s","build_version":"%s","macos_version":"%s","architecture":"%s","helper_installed":%s,"helper_status":"%s","missing_binaries":%s,"missing_components":%s,"quarantined_binaries":%s,"quarantined_components":%s,"kernel_pin":"%s","root_resolution":"%s","anylinuxfs_version":"%s","anylinuxfs_expected_version":"%s","anylinuxfs_version_status":"%s","anylinuxfs_source_commit":"%s","vmproxy_source_version":"%s","libkrun_version":"%s","libkrunfw_version":"%s","gvproxy_version":"%s","gvproxy_expected_version":"%s","gvproxy_version_status":"%s","gvproxy_source_commit":"%s","vmnet_helper_version":"%s","vmnet_helper_expected_version":"%s","vmnet_helper_version_status":"%s","vmnet_helper_source_commit":"%s","alpine_runtime_tag":"%s","alpine_runtime_digest":"%s","alpine_runtime_state":"%s","alpine_installed_cache":"%s","alpine_installed_version":"%s","ntfs_3g_version":"%s","nfs_utils_version":"%s","bridge":"%s","network_helper":"%s","nfs_transport_contract":"%s","vpn_default_route":%s,"nfs_mount_count":%s,"network_proxy_configured":%s,"network_proxy_source":"%s","network_proxy_url":"%s","security_sessions":%s}\n' \
+    printf '{"diagnostic_schema":%s,"healthy":%s,"ntfsmac_version":"%s","build_version":"%s","macos_version":"%s","architecture":"%s","helper_installed":%s,"helper_status":"%s","missing_binaries":%s,"missing_components":%s,"quarantined_binaries":%s,"quarantined_components":%s,"kernel_pin":"%s","root_resolution":"%s","anylinuxfs_version":"%s","anylinuxfs_expected_version":"%s","anylinuxfs_version_status":"%s","anylinuxfs_source_commit":"%s","vmproxy_source_version":"%s","libkrun_version":"%s","libkrunfw_version":"%s","vmnet_helper_version":"%s","vmnet_helper_expected_version":"%s","vmnet_helper_version_status":"%s","vmnet_helper_source_commit":"%s","alpine_runtime_tag":"%s","alpine_runtime_digest":"%s","alpine_runtime_state":"%s","alpine_installed_cache":"%s","alpine_installed_version":"%s","ntfs_3g_version":"%s","nfs_utils_version":"%s","bridge":"%s","network_helper":"%s","nfs_transport_contract":"%s","vpn_default_route":%s,"nfs_mount_count":%s,"network_proxy_configured":%s,"network_proxy_source":"%s","network_proxy_url":"%s","security_sessions":%s}\n' \
       "$NTFSMAC_DIAGNOSTIC_SCHEMA_VERSION" "$healthy_json" "$NTFSMAC_VERSION" \
       "$NTFSMAC_BUILD_VERSION" "$macos_version" "$architecture" "$helper_json" "$helper_status" \
       "$MISSING_BINS" "$missing_json" "$QUARANTINED_BINS" "$quarantined_json" \
       "$kernel_pin" "$root_resolution" "$anylinuxfs_version" "$ANYLINUXFS_EXPECTED_VERSION" \
       "$anylinuxfs_version_status" "$ANYLINUXFS_SOURCE_COMMIT" "$VMPROXY_SOURCE_VERSION" \
-      "$LIBKRUN_VERSION" "$LIBKRUNFW_VERSION" "$gvproxy_version" \
-      "$GVPROXY_EXPECTED_VERSION" "$gvproxy_version_status" "$GVPROXY_SOURCE_COMMIT" \
+      "$LIBKRUN_VERSION" "$LIBKRUNFW_VERSION" \
       "$vmnet_helper_version" "$VMNET_HELPER_EXPECTED_VERSION" \
       "$vmnet_helper_version_status" "$vmnet_helper_source_commit" \
       "$ALPINE_RUNTIME_TAG" "$ALPINE_RUNTIME_DIGEST" "$ALPINE_RUNTIME_STATE" \
@@ -854,7 +843,6 @@ main() {
     echo "diagnose: vmproxy source version: $VMPROXY_SOURCE_VERSION"
     echo "diagnose: libkrun: $LIBKRUN_VERSION"
     echo "diagnose: libkrunfw: $LIBKRUNFW_VERSION"
-    echo "diagnose: gvproxy: $gvproxy_version (expected $GVPROXY_EXPECTED_VERSION, $gvproxy_version_status; source $GVPROXY_SOURCE_COMMIT)"
     echo "diagnose: vmnet-helper: $vmnet_helper_version (expected $VMNET_HELPER_EXPECTED_VERSION, $vmnet_helper_version_status; source $vmnet_helper_source_commit)"
     echo "diagnose: Alpine approved runtime: $ALPINE_RUNTIME_TAG ($ALPINE_RUNTIME_DIGEST)"
     echo "diagnose: Alpine runtime state: $ALPINE_RUNTIME_STATE"
