@@ -131,6 +131,9 @@ public final class CLIAutoStager: ObservableObject {
                     return .failed(reason: result.output)
                 }
                 return .succeeded
+            } catch OperationAuthorizationError.cancelled {
+                // Never re-prompt on its own after the user dismissed the sheet; Retry asks again.
+                return .failed(reason: MountController.describe(OperationAuthorizationError.cancelled))
             } catch {
                 guard attempt < Self.connectionRetryAttempts else {
                     return .failed(reason: MountController.describe(error))

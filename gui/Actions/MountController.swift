@@ -10,6 +10,21 @@ import HelperShared
 public protocol HelperMounting {
     func mount(device: String, driver: FsDriver, mountPoint: String?, readOnly: Bool, recoveryKey: String?) async throws -> CommandResult
     func unmount(target: String) async throws -> CommandResult
+    /// Several drives under one administrator approval (T12a).
+    func unmountAll(targets: [String]) async throws -> CommandResult
+}
+
+extension HelperMounting {
+    /// Fallback for test doubles: one call per target. `HelperClient` implements the real batch.
+    public func unmountAll(targets: [String]) async throws -> CommandResult {
+        var outputs: [String] = []
+        for target in targets {
+            let result = try await unmount(target: target)
+            if result.exitCode != 0 { return result }
+            outputs.append(result.output)
+        }
+        return CommandResult(output: outputs.joined(separator: "\n"), exitCode: 0)
+    }
 }
 
 extension HelperClient: HelperMounting {}
@@ -391,13 +406,15 @@ public final class MountController: ObservableObject {
                     fail(result.output)
                 }
             }
+        } catch OperationAuthorizationError.cancelled {
+            // The user dismissed the password sheet: nothing happened, nothing to report.
         } catch {
             fail(Self.describe(error))
         }
     }
 
-    /// Unmount one drive by id, or every mounted drive when `driveID` is nil. Each unmount is an
-    /// independent `helper.unmount(target:)` call (one anylinuxfs session per drive).
+    /// Unmount one drive by id, or every mounted drive when `driveID` is nil. Several drives go
+    /// through one `helper.unmountAll(targets:)` call, so the user approves once (T12a).
     public func unmount(driveID: String? = nil) async {
         errorMessage = nil
         reconciliationWarning = nil
@@ -409,19 +426,21 @@ public final class MountController: ObservableObject {
             targets = mountedDrives.map(\.id)
         }
         guard !targets.isEmpty else { return }
-        for target in targets {
-            do {
-                let result = try await helper.unmount(target: target)
-                if result.exitCode != 0 {
-                    fail(result.output)
-                    recomputeAggregateState()
-                    return
-                }
-            } catch {
-                fail(Self.describe(error))
+        do {
+            let result = targets.count == 1
+                ? try await helper.unmount(target: targets[0])
+                : try await helper.unmountAll(targets: targets)
+            if result.exitCode != 0 {
+                fail(result.output)
                 recomputeAggregateState()
                 return
             }
+        } catch OperationAuthorizationError.cancelled {
+            return
+        } catch {
+            fail(Self.describe(error))
+            recomputeAggregateState()
+            return
         }
         let snapshot = await snapshotProvider.snapshot()
         apply(snapshot, knownDrives: mountedDrives.map(\.drive))
@@ -565,6 +584,10 @@ public final class MountController: ObservableObject {
             return "Helper returned an unreadable response"
         case HelperClientError.proxyUnavailable:
             return "Privileged helper is not installed or not responding"
+        case OperationAuthorizationError.cancelled:
+            return "Cancelled — administrator approval was not given."
+        case OperationAuthorizationError.denied:
+            return "Administrator approval failed."
         default:
             let desc = error.localizedDescription
             if desc.contains("Couldn't communicate with a helper application") {

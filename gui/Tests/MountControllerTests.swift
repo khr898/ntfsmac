@@ -27,6 +27,13 @@ private final class FakeHelper: HelperMounting, MountSnapshotProviding {
         return try unmountResult.get()
     }
 
+    private(set) var unmountAllCalls: [[String]] = []
+    func unmountAll(targets: [String]) async throws -> CommandResult {
+        unmountAllCalls.append(targets)
+        unmountCalls.append(contentsOf: targets)
+        return try unmountResult.get()
+    }
+
     func snapshot() async -> MountSnapshot {
         let unmounted = Set(unmountCalls)
         var latest: [String: (device: String, driver: FsDriver, mountPoint: String?, readOnly: Bool)] = [:]
@@ -304,4 +311,52 @@ private struct FakeReadOnlyChecker: MountReadOnlyChecking {
 
     #expect(controller.errorMessage == "Wrong password or recovery key.")
     #expect(appState.state == .error)
+}
+
+
+// MARK: - T12a: one approval per action, a dismissed sheet is not an error
+
+@MainActor
+@Test func unmountingSeveralDrivesUsesOneBatchCall() async {
+    let fake = FakeHelper()
+    let controller = MountController(helper: fake, readOnlyChecker: FakeReadOnlyChecker(isReadOnly: false), appState: AppState())
+    await controller.mount(Drive(identifier: "disk4s2", fsType: "ntfs", label: "A", size: "1 GB"))
+    await controller.mount(Drive(identifier: "disk5s1", fsType: "ntfs", label: "B", size: "1 GB"))
+
+    await controller.unmount()
+
+    #expect(fake.unmountAllCalls.count == 1)
+    #expect(Set(fake.unmountAllCalls.first ?? []) == ["disk4s2", "disk5s1"])
+}
+
+@MainActor
+@Test func unmountingOneDriveStaysASingleCall() async {
+    let fake = FakeHelper()
+    let controller = MountController(helper: fake, readOnlyChecker: FakeReadOnlyChecker(isReadOnly: false), appState: AppState())
+    await controller.mount(sampleDrive)
+    await controller.unmount()
+    #expect(fake.unmountAllCalls.isEmpty)
+    #expect(fake.unmountCalls == ["disk4s2"])
+}
+
+@MainActor
+@Test func dismissingTheMountApprovalShowsNoError() async {
+    let fake = FakeHelper()
+    fake.mountResult = .failure(OperationAuthorizationError.cancelled)
+    let appState = AppState()
+    let controller = MountController(helper: fake, readOnlyChecker: FakeReadOnlyChecker(isReadOnly: false), appState: appState)
+    await controller.mount(sampleDrive)
+    #expect(controller.errorMessage == nil)
+    #expect(appState.state != .error)
+}
+
+@MainActor
+@Test func dismissingTheUnmountApprovalShowsNoError() async {
+    let fake = FakeHelper()
+    let controller = MountController(helper: fake, readOnlyChecker: FakeReadOnlyChecker(isReadOnly: false), appState: AppState())
+    await controller.mount(sampleDrive)
+    fake.unmountResult = .failure(OperationAuthorizationError.cancelled)
+    await controller.unmount()
+    #expect(controller.errorMessage == nil)
+    #expect(controller.mountedDrives.count == 1)
 }

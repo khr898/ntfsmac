@@ -24,12 +24,15 @@ final class HelperListenerDelegate: NSObject, NSXPCListenerDelegate {
         guard verifyClientIdentity(connection: connection, expectedIdentifier: "com.khr898.ntfsmac") else {
             return false
         }
-        connection.exportedInterface = NSXPCInterface(with: HelperXPCProtocol.self)
+        connection.exportedInterface = makeHelperXPCInterface()
         connection.exportedObject = HelperService(runner: RealCommandRunner())
         connection.resume()
         return true
     }
 }
+
+// Define (or repair) the per-operation authorization rights before accepting any caller.
+OperationRights.configureAll()
 
 let delegate = HelperListenerDelegate()
 let listener = NSXPCListener(machServiceName: helperMachServiceName)

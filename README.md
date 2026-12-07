@@ -304,6 +304,23 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Working with an AI coding agent? Start w
 
 ## Security
 
+### Why does ntfsmac ask for my password every time?
+
+On purpose. ntfsmac never keeps administrator rights between actions: each privileged action asks
+macOS for its own approval, scoped to that one action, and the approval is thrown away as soon as
+the action finishes. That way nothing else on your Mac can quietly reuse it to mount, unmount or
+remove things as root.
+
+| Action | Password / Touch ID prompt |
+|---|---|
+| Mount a drive | every time |
+| Unmount a drive | every time |
+| Unmount all / Quit with drives mounted | once for all of them |
+| First-run setup of the command-line tools | once per setup |
+| Uninstall ntfsmac (Preferences) | once (covers both removal steps) |
+| Listing drives, security status, Full Disk Access check | never (read-only) |
+| CLI `ntfsmac mount` / `unmount` / `uninstall` | every time (`sudo -k`, no cached sudo session) |
+
 Please report vulnerabilities per [SECURITY.md](SECURITY.md) rather than filing a public issue.
 
 ## License

@@ -34,19 +34,24 @@ public final class HelperClient: Sendable {
     private let connectionLock = NSLock()
     private let machServiceName: String
     private let connectionFactory: @Sendable (String) -> NSXPCConnection
+    /// Per-operation authorization (T12a / D2): every mutating call asks for its own approval.
+    private let authorizer: any OperationAuthorizing
 
     public init(machServiceName: String = helperMachServiceName) {
         self.machServiceName = machServiceName
         self.connectionFactory = Self.makeConnection(machServiceName:)
+        self.authorizer = OperationAuthorizer(prepare: { await Self.pingHelper(machServiceName: machServiceName) })
         self.connection = nil
     }
 
     init(
         machServiceName: String,
-        connectionFactory: @escaping @Sendable (String) -> NSXPCConnection
+        connectionFactory: @escaping @Sendable (String) -> NSXPCConnection,
+        authorizer: (any OperationAuthorizing)? = nil
     ) {
         self.machServiceName = machServiceName
         self.connectionFactory = connectionFactory
+        self.authorizer = authorizer ?? OperationAuthorizer(prepare: { await Self.pingHelper(machServiceName: machServiceName) })
         self.connection = nil
     }
 
@@ -56,9 +61,25 @@ public final class HelperClient: Sendable {
 
     private nonisolated static func makeConnection(machServiceName: String) -> NSXPCConnection {
         let connection = NSXPCConnection(machServiceName: machServiceName, options: .privileged)
-        connection.remoteObjectInterface = NSXPCInterface(with: HelperXPCProtocol.self)
+        connection.remoteObjectInterface = makeHelperXPCInterface()
         connection.resume()
         return connection
+    }
+
+    /// Launches the on-demand helper (it defines the authorization rights at startup) by asking
+    /// for its version on a throwaway connection. Bounded: a missing helper errors out quickly.
+    private nonisolated static func pingHelper(machServiceName: String) async {
+        let connection = makeConnection(machServiceName: machServiceName)
+        defer { connection.invalidate() }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let once = ResumeOnce(continuation)
+            guard let proxy = connection.remoteObjectProxyWithErrorHandler({ _ in once.resume() }) as? HelperXPCProtocol else {
+                once.resume()
+                return
+            }
+            proxy.version { _ in once.resume() }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 5) { once.resume() }
+        }
     }
 
     // Runs on XPC's own queue, not the main actor (same as `call()`/`version()` below). Clear only
@@ -132,28 +153,69 @@ public final class HelperClient: Sendable {
         }
     }
 
+    /// One approval sheet, one XPC call, then the authorization is destroyed — on success,
+    /// failure, throw or task cancellation alike.
+    private nonisolated func authorizedCall(
+        _ operations: [PrivilegedOperation],
+        _ body: @escaping @Sendable (HelperXPCProtocol, Data, @escaping @Sendable (Data?, String?) -> Void) -> Void
+    ) async throws -> CommandResult {
+        let grant = try await authorizer.acquire(operations)
+        defer { grant.release() }
+        return try await call { proxy, reply in body(proxy, grant.externalForm, reply) }
+    }
+
     public func mount(device: String, driver: FsDriver, mountPoint: String? = nil, readOnly: Bool = false, recoveryKey: String? = nil) async throws -> CommandResult {
         guard validateDevice(device) else { throw HelperClientError.invalidDevice(device) }
-        return try await call { proxy, reply in
-            proxy.mount(device: device, driver: driver.rawValue, mountPoint: mountPoint, readOnly: readOnly, recoveryKey: recoveryKey, reply: reply)
+        return try await authorizedCall([.mount]) { proxy, auth, reply in
+            proxy.mount(device: device, driver: driver.rawValue, mountPoint: mountPoint, readOnly: readOnly, recoveryKey: recoveryKey, authorization: auth, reply: reply)
         }
     }
 
     public func unmount(target: String) async throws -> CommandResult {
         guard isValidUnmountTarget(target) else { throw HelperClientError.invalidUnmountTarget(target) }
-        return try await call { proxy, reply in proxy.unmount(target: target, reply: reply) }
+        return try await authorizedCall([.unmount]) { proxy, auth, reply in proxy.unmount(target: target, authorization: auth, reply: reply) }
     }
 
-    public func teardown(sessionID: String? = nil) async throws -> CommandResult {
-        try await call { proxy, reply in proxy.teardown(sessionID: sessionID, reply: reply) }
+    /// Several drives (Unmount all / Quit): one approval for the whole batch.
+    public func unmountAll(targets: [String]) async throws -> CommandResult {
+        if let bad = targets.first(where: { !isValidUnmountTarget($0) }) { throw HelperClientError.invalidUnmountTarget(bad) }
+        return try await authorizedCall([.unmount]) { proxy, auth, reply in proxy.unmountAll(targets: targets, authorization: auth, reply: reply) }
     }
 
-    public func removeDependencies() async throws -> CommandResult {
-        try await call { proxy, reply in proxy.removeDependencies(reply: reply) }
+    /// Uninstall is one user action that needs two rights: one sheet covers both, each right is
+    /// still single-use in the helper. Release the grant after `uninstallHelper(using:)`.
+    public func authorizeUninstall() async throws -> OperationGrant {
+        try await authorizer.acquire([.remove, .uninstall])
     }
 
-    public func uninstallHelper() async throws -> CommandResult {
-        try await call { proxy, reply in proxy.uninstallHelper(reply: reply) }
+    public func removeDependencies(using grant: OperationGrant) async throws -> CommandResult {
+        try await call { proxy, reply in proxy.removeDependencies(authorization: grant.externalForm, reply: reply) }
+    }
+
+    public func uninstallHelper(using grant: OperationGrant) async throws -> CommandResult {
+        try await call { proxy, reply in proxy.uninstallHelper(authorization: grant.externalForm, reply: reply) }
+    }
+
+    /// Clears a helper left by an *older* build (stale hash) through its old, unauthenticated
+    /// selector, so upgrading doesn't add a password sheet before SMJobBless's own. The current
+    /// helper doesn't export that selector, so this can't remove a current helper.
+    public nonisolated func uninstallStaleHelper() async throws -> CommandResult {
+        let connection = NSXPCConnection(machServiceName: machServiceName, options: .privileged)
+        connection.remoteObjectInterface = NSXPCInterface(with: LegacyHelperUninstallXPCProtocol.self)
+        connection.resume()
+        defer { connection.invalidate() }
+        return try await withCheckedThrowingContinuation { continuation in
+            guard let proxy = connection.remoteObjectProxyWithErrorHandler({ error in
+                continuation.resume(throwing: HelperClientError.helper(error.localizedDescription))
+            }) as? LegacyHelperUninstallXPCProtocol else {
+                continuation.resume(throwing: HelperClientError.proxyUnavailable)
+                return
+            }
+            proxy.uninstallHelper { data, error in
+                do { continuation.resume(returning: try self.decode(data, error)) }
+                catch { continuation.resume(throwing: error) }
+            }
+        }
     }
 
     /// GUI Quit's final call after `unmount`/`teardown`: asks the privileged launchd helper to
@@ -165,7 +227,9 @@ public final class HelperClient: Sendable {
     }
 
     public func stageCLI(installScriptPath: String) async throws -> CommandResult {
-        try await call { proxy, reply in proxy.stageCLI(installScriptPath: installScriptPath, reply: reply) }
+        try await authorizedCall([.install]) { proxy, auth, reply in
+            proxy.stageCLI(installScriptPath: installScriptPath, authorization: auth, reply: reply)
+        }
     }
 
     public func listDrives() async throws -> CommandResult {
@@ -217,5 +281,19 @@ public final class HelperClient: Sendable {
                 continuation.resume(returning: granted)
             }
         }
+    }
+}
+
+/// Resumes a continuation at most once (ping: reply, error handler and timeout all race).
+private final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Never>?
+    init(_ continuation: CheckedContinuation<Void, Never>) { self.continuation = continuation }
+    func resume() {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        pending?.resume()
     }
 }

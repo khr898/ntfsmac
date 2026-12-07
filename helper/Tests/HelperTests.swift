@@ -143,9 +143,9 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
 
 @Test func mountRejectsInvalidDeviceWithoutRunningAnything() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1; rm -rf /", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: nil, reply: reply)
+        service.mount(device: "disk2s1; rm -rf /", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error == "rejected: device \"disk2s1; rm -rf /\" does not match \(deviceNamePattern)")
@@ -154,9 +154,9 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
 
 @Test func mountRejectsUnknownDriverWithoutRunningAnything() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: "ext4", mountPoint: nil, readOnly: false, recoveryKey: nil, reply: reply)
+        service.mount(device: "disk2s1", driver: "ext4", mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error == "rejected: unknown driver \"ext4\"")
@@ -165,9 +165,9 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
 
 @Test func mountRejectsShellMetacharactersInMountPointWithoutRunningAnything() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: "/Volumes/Data\"; rm -rf /; #", readOnly: false, recoveryKey: nil, reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: "/Volumes/Data\"; rm -rf /; #", readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error != nil)
@@ -176,9 +176,9 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
 
 @Test func mountRejectsMountPointOutsideVolumesWithoutRunningAnything() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: "/etc/passwd", readOnly: false, recoveryKey: nil, reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: "/etc/passwd", readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error != nil)
@@ -187,9 +187,9 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
 
 @Test func mountBuildsExpectedArgvForValidDevice() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3.rawValue, mountPoint: "/Volumes/Data", readOnly: false, recoveryKey: nil, reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3.rawValue, mountPoint: "/Volumes/Data", readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -200,9 +200,9 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
 
 @Test func mountAppendsReadOnlyFlagWhenRequested() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: true, recoveryKey: nil, reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: true, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -214,9 +214,9 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     // can't mount ext4) and MUST pass --ignore-permissions so the export gets all_squash and the
     // macOS user can write past ext's Unix ownership. This is the GUI fix for the ext-permission bug.
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk4s1", driver: FsDriver.ext.rawValue, mountPoint: nil, readOnly: false, recoveryKey: nil, reply: reply)
+        service.mount(device: "disk4s1", driver: FsDriver.ext.rawValue, mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -226,9 +226,9 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
 
 @Test func mountExtDriverWithReadOnlyAppendsReadOnlyAfterIgnorePermissions() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk4s1", driver: FsDriver.ext.rawValue, mountPoint: "/Volumes/Ext", readOnly: true, recoveryKey: nil, reply: reply)
+        service.mount(device: "disk4s1", driver: FsDriver.ext.rawValue, mountPoint: "/Volumes/Ext", readOnly: true, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -238,19 +238,19 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
 @Test func mountNtfs3gDriverStillPassesFsDriverAndNoIgnorePermissions() async {
     // "do not change the NTFS part": ntfs mounts keep --fs-driver and never get all_squash.
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (_, _) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: nil, reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(runner.calls[0].arguments == ["mount", "disk2s1", "--fs-driver", "ntfs-3g", "--credential-required-error"])
 }
 
 @Test func bitLockerRecoveryKeyUsesStdinAndNeverArgv() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let key = "111111-222222-333333-444444-555555-666666-777777-888888"
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: key, reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: key, authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -261,22 +261,22 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
 
 @Test func mountRejectsInvalidBitLockerRecoveryKeyWithoutRunningAnything() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data1, error1) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: "", reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: "", authorization: testAuth(), reply: reply)
     }
     #expect(data1 == nil)
     #expect(error1 == "rejected: invalid BitLocker password or recovery key")
 
     let (data2, error2) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: "password\ninjection", reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: "password\ninjection", authorization: testAuth(), reply: reply)
     }
     #expect(data2 == nil)
     #expect(error2 == "rejected: invalid BitLocker password or recovery key")
 
     let longKey = String(repeating: "a", count: 257)
     let (data3, error3) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: longKey, reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: longKey, authorization: testAuth(), reply: reply)
     }
     #expect(data3 == nil)
     #expect(error3 == "rejected: invalid BitLocker password or recovery key")
@@ -285,9 +285,9 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
 
 @Test func unmountRejectsInvalidTargetWithoutRunningAnything() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.unmount(target: "/etc/passwd", reply: reply)
+        service.unmount(target: "/etc/passwd", authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error != nil)
@@ -296,9 +296,9 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
 
 @Test func unmountBuildsExpectedArgvForVolumesPath() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.unmount(target: "/Volumes/MyDrive", reply: reply)
+        service.unmount(target: "/Volumes/MyDrive", authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -308,9 +308,9 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
 
 @Test func teardownOmitsSessionArgWhenNil() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.teardown(sessionID: nil, reply: reply)
+        service.teardown(sessionID: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -322,9 +322,9 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
 @Test func removeDependenciesRejectsWhileAnNfsMountIsActive() async {
     let runner = FakeRunner()
     runner.stubbedResult = CommandResult(output: "//server on /Volumes/Drive (nfs)", exitCode: 0)
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.removeDependencies(reply: reply)
+        service.removeDependencies(authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error != nil)
@@ -336,9 +336,9 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
 @Test func removeDependenciesRemovesInstallPrefixWhenNotMounted() async {
     let runner = FakeRunner()
     runner.stubbedResult = CommandResult(output: "", exitCode: 0)
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.removeDependencies(reply: reply)
+        service.removeDependencies(authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -371,9 +371,9 @@ private final class MountsAfterFirstCheckRunner: PrivilegedCommandRunning {
 
 @Test func removeDependenciesAbortsIfAMountBecomesActiveBeforeTheDelete() async {
     let runner = MountsAfterFirstCheckRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.removeDependencies(reply: reply)
+        service.removeDependencies(authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error != nil)
@@ -401,9 +401,9 @@ private final class UnknownSecurityCleanupRunner: PrivilegedCommandRunning {
 
 @Test func removeDependenciesAbortsWhenSessionSecurityCleanupIsUnknown() async {
     let runner = UnknownSecurityCleanupRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.removeDependencies(reply: reply)
+        service.removeDependencies(authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error != nil)
@@ -412,9 +412,9 @@ private final class UnknownSecurityCleanupRunner: PrivilegedCommandRunning {
 
 @Test func uninstallHelperBootsOutLaunchdJobAndRemovesItsOwnFiles() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.uninstallHelper(reply: reply)
+        service.uninstallHelper(authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -438,9 +438,9 @@ private final class UnknownSecurityCleanupRunner: PrivilegedCommandRunning {
 
 @Test func mountUsesInjectedNtfsmacPrefixOverride() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner, ntfsmacPrefix: homebrewOptPrefix)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, ntfsmacPrefix: homebrewOptPrefix)
     let (data, error) = await awaitReply { reply in
-        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: nil, reply: reply)
+        service.mount(device: "disk2s1", driver: FsDriver.ntfs3g.rawValue, mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -450,9 +450,9 @@ private final class UnknownSecurityCleanupRunner: PrivilegedCommandRunning {
 @Test func removeDependenciesUsesInjectedNtfsmacPrefixOverride() async {
     let runner = FakeRunner()
     runner.stubbedResult = CommandResult(output: "", exitCode: 0)
-    let service = HelperService(runner: runner, ntfsmacPrefix: homebrewOptPrefix)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, ntfsmacPrefix: homebrewOptPrefix)
     let (data, error) = await awaitReply { reply in
-        service.removeDependencies(reply: reply)
+        service.removeDependencies(authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -480,9 +480,9 @@ private final class SymlinkAwareRunner: PrivilegedCommandRunning {
 
 @Test func removeDependenciesRemovesThePathSymlinkWhenItPointsIntoInstallPrefix() async {
     let runner = SymlinkAwareRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.removeDependencies(reply: reply)
+        service.removeDependencies(authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -496,9 +496,9 @@ private final class SymlinkAwareRunner: PrivilegedCommandRunning {
     // with empty output, which never matches "installPrefix/bin/ntfsmac") — must never fire
     // the symlink rm in that case.
     runner.stubbedResult = CommandResult(output: "", exitCode: 0)
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.removeDependencies(reply: reply)
+        service.removeDependencies(authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -508,9 +508,9 @@ private final class SymlinkAwareRunner: PrivilegedCommandRunning {
 
 @Test func teardownRejectsInvalidSessionWithoutRunningAnything() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.teardown(sessionID: "disk2s1; pfctl -d", reply: reply)
+        service.teardown(sessionID: "disk2s1; pfctl -d", authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error != nil)
@@ -540,9 +540,9 @@ private final class SymlinkAwareRunner: PrivilegedCommandRunning {
 
 @Test func stageCLIRejectsMalformedPathWithoutRunningAnything() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
-        service.stageCLI(installScriptPath: "/tmp/evil.sh", reply: reply)
+        service.stageCLI(installScriptPath: "/tmp/evil.sh", authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error != nil)
@@ -551,10 +551,10 @@ private final class SymlinkAwareRunner: PrivilegedCommandRunning {
 
 @Test func stageCLIRejectsNonexistentPathWithoutRunningAnything() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let missingPath = "/nonexistent-\(UUID().uuidString)/Contents/Resources/cli-src/install.sh"
     let (data, error) = await awaitReply { reply in
-        service.stageCLI(installScriptPath: missingPath, reply: reply)
+        service.stageCLI(installScriptPath: missingPath, authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error != nil)
@@ -588,9 +588,9 @@ private func makeStagedInstallScript(content: String = "#!/bin/sh\nexit 0\n") th
     defer { try? FileManager.default.removeItem(atPath: stagingRoot) }
 
     let runner = FakeRunner()
-    let service = HelperService(runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot)
     let (data, error) = await awaitReply { reply in
-        service.stageCLI(installScriptPath: scriptPath.path, reply: reply)
+        service.stageCLI(installScriptPath: scriptPath.path, authorization: testAuth(), reply: reply)
     }
     #expect(data != nil)
     #expect(error == nil)
@@ -613,9 +613,9 @@ private func makeStagedInstallScript(content: String = "#!/bin/sh\nexit 0\n") th
     defer { try? FileManager.default.removeItem(atPath: stagingRoot) }
 
     let runner = FakeRunner()
-    let service = HelperService(runner: runner, expectedCLITreeHash: "0000000000000000000000000000000000000000000000000000000000000000", stagingRoot: stagingRoot)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: "0000000000000000000000000000000000000000000000000000000000000000", stagingRoot: stagingRoot)
     let (data, error) = await awaitReply { reply in
-        service.stageCLI(installScriptPath: scriptPath.path, reply: reply)
+        service.stageCLI(installScriptPath: scriptPath.path, authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error != nil)
@@ -633,9 +633,9 @@ private func makeStagedInstallScript(content: String = "#!/bin/sh\nexit 0\n") th
     defer { try? FileManager.default.removeItem(atPath: stagingRoot) }
 
     let runner = FakeRunner()
-    let service = HelperService(runner: runner, expectedCLITreeHash: GeneratedCLIManifest.expectedTreeHashHex, stagingRoot: stagingRoot)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: GeneratedCLIManifest.expectedTreeHashHex, stagingRoot: stagingRoot)
     let (data, error) = await awaitReply { reply in
-        service.stageCLI(installScriptPath: scriptPath.path, reply: reply)
+        service.stageCLI(installScriptPath: scriptPath.path, authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error != nil)
@@ -672,9 +672,9 @@ private func makeStagingRoot() throws -> String {
     defer { try? FileManager.default.removeItem(atPath: linkRoot) }
 
     let runner = FakeRunner()
-    let service = HelperService(runner: runner, expectedCLITreeHash: treeHash, stagingRoot: linkRoot)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: treeHash, stagingRoot: linkRoot)
     let (data, error) = await awaitReply { reply in
-        service.stageCLI(installScriptPath: scriptPath.path, reply: reply)
+        service.stageCLI(installScriptPath: scriptPath.path, authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error?.contains("is not a secure root-owned directory") == true)
@@ -689,9 +689,9 @@ private func makeStagingRoot() throws -> String {
     _ = chmod(stagingRoot, 0o777)
 
     let runner = FakeRunner()
-    let service = HelperService(runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot)
     let (data, error) = await awaitReply { reply in
-        service.stageCLI(installScriptPath: scriptPath.path, reply: reply)
+        service.stageCLI(installScriptPath: scriptPath.path, authorization: testAuth(), reply: reply)
     }
     #expect(data == nil)
     #expect(error?.contains("is not a secure root-owned directory") == true)
@@ -709,9 +709,9 @@ private func makeStagingRoot() throws -> String {
     try "keep".write(to: keep, atomically: true, encoding: .utf8)
 
     let runner = FakeRunner()
-    let service = HelperService(runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot)
     _ = await awaitReply { reply in
-        service.stageCLI(installScriptPath: scriptPath.path, reply: reply)
+        service.stageCLI(installScriptPath: scriptPath.path, authorization: testAuth(), reply: reply)
     }
     #expect(!FileManager.default.fileExists(atPath: stale.path), "leftover stage-* from a crashed run must be cleaned")
     #expect(FileManager.default.fileExists(atPath: keep.path), "only stage-* entries are ever removed")
@@ -848,7 +848,7 @@ private final class ExitSinkProbe: @unchecked Sendable {
     // The default sink is exit(0) — verified structurally by not crashing the test host on
     // construction. We only assert the default exists; actually invoking it would terminate
     // the test process, which is the production behavior and intentionally not exercised here.
-    let service = HelperService(runner: FakeRunner())
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: FakeRunner())
     _ = service
     #expect(true)
 }
@@ -934,7 +934,7 @@ private final class ExitSinkProbe: @unchecked Sendable {
 
 @Test func securityStatusRejectsInvalidDeviceWithoutRunningAnything() async {
     let runner = FakeRunner()
-    let service = HelperService(runner: runner, ntfsmacPrefix: "/opt/test-prefix")
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, ntfsmacPrefix: "/opt/test-prefix")
     let (data, error) = await awaitReply { reply in
         service.securityStatus(device: "disk2s1; pfctl -d", reply: reply)
     }
@@ -946,7 +946,7 @@ private final class ExitSinkProbe: @unchecked Sendable {
 @Test func securityStatusRunsOnlyTheStatusScriptWithTheDevice() async throws {
     let runner = FakeRunner()
     runner.stubbedResult = CommandResult(output: "security_overall=enforced reason=SECURITY_ENFORCED", exitCode: 0)
-    let service = HelperService(runner: runner, ntfsmacPrefix: "/opt/test-prefix")
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, ntfsmacPrefix: "/opt/test-prefix")
     let (data, error) = await awaitReply { reply in
         service.securityStatus(device: "disk4s4", reply: reply)
     }
@@ -981,11 +981,11 @@ private final class BlockingMountRunner: PrivilegedCommandRunning, @unchecked Se
 
 @Test func securityStatusDoesNotWaitBehindAMountHoldingTheMutationLock() {
     let runner = BlockingMountRunner()
-    nonisolated(unsafe) let mountService = HelperService(runner: runner, ntfsmacPrefix: "/opt/test-prefix")
-    nonisolated(unsafe) let statusService = HelperService(runner: runner, ntfsmacPrefix: "/opt/test-prefix")
+    nonisolated(unsafe) let mountService = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, ntfsmacPrefix: "/opt/test-prefix")
+    nonisolated(unsafe) let statusService = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, ntfsmacPrefix: "/opt/test-prefix")
     let mountDone = DispatchSemaphore(value: 0)
     DispatchQueue.global().async {
-        mountService.mount(device: "disk4s4", driver: "ntfs-3g", mountPoint: nil, readOnly: false, recoveryKey: nil) { _, _ in }
+        mountService.mount(device: "disk4s4", driver: "ntfs-3g", mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: testAuth()) { _, _ in }
         mountDone.signal()
     }
     #expect(runner.mountStarted.wait(timeout: .now() + 5) == .success)
@@ -999,4 +999,183 @@ private final class BlockingMountRunner: PrivilegedCommandRunning, @unchecked Se
     #expect(statusResult == .success)
     #expect(mountDone.wait(timeout: .now() + 5) == .success)
     if statusResult != .success { _ = statusDone.wait(timeout: .now() + 5) }
+}
+
+// MARK: - T12a per-operation authorization
+
+final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value = false
+    var value: Bool { lock.lock(); defer { lock.unlock() }; return _value }
+    func set() { lock.lock(); _value = true; lock.unlock() }
+}
+
+struct AllowAllAuthorizer: AuthorizationVerifying {
+    func verify(_ operation: PrivilegedOperation, externalForm: Data) -> Bool { true }
+}
+
+struct RejectAllAuthorizer: AuthorizationVerifying {
+    func verify(_ operation: PrivilegedOperation, externalForm: Data) -> Bool { false }
+}
+
+/// Grants exactly the listed operations for exactly the listed external forms.
+struct ScopedAuthorizer: AuthorizationVerifying {
+    let grants: [Data: Set<PrivilegedOperation>]
+    func verify(_ operation: PrivilegedOperation, externalForm: Data) -> Bool {
+        grants[externalForm]?.contains(operation) == true
+    }
+}
+
+/// A fresh 32-byte external-form stand-in, so no two calls collide in a replay guard.
+func testAuth() -> Data {
+    Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+}
+
+private func reply(_ body: (@escaping (Data?, String?) -> Void) -> Void) -> (data: Data?, error: String?) {
+    var out: (Data?, String?) = (nil, nil)
+    body { out = ($0, $1) }
+    return out
+}
+
+/// Calls every mutating method once with `auth` (valid inputs) and returns each error string.
+private func callEveryMutatingMethod(_ service: HelperService, auth: Data) -> [String: String?] {
+    var errors: [String: String?] = [:]
+    errors["mount"] = reply { service.mount(device: "disk2s1", driver: "ntfs-3g", mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: auth, reply: $0) }.error
+    errors["unmount"] = reply { service.unmount(target: "disk2s1", authorization: auth, reply: $0) }.error
+    errors["unmountAll"] = reply { service.unmountAll(targets: ["disk2s1"], authorization: auth, reply: $0) }.error
+    errors["teardown"] = reply { service.teardown(sessionID: nil, authorization: auth, reply: $0) }.error
+    errors["removeDependencies"] = reply { service.removeDependencies(authorization: auth, reply: $0) }.error
+    errors["uninstallHelper"] = reply { service.uninstallHelper(authorization: auth, reply: $0) }.error
+    errors["stageCLI"] = reply { service.stageCLI(installScriptPath: "/Applications/ntfsmac.app/Contents/Resources/cli-src/install.sh", authorization: auth, reply: $0) }.error
+    return errors
+}
+
+@Test func everyMutatingMethodRejectsUnauthorizedCallsBeforeRunningAnything() {
+    for auth in [Data(), Data("garbage".utf8), testAuth()] {
+        let runner = FakeRunner()
+        let rightsRemoved = Flag()
+        let service = HelperService(authorizer: RejectAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: { rightsRemoved.set() }, runner: runner, ntfsmacPrefix: "/opt/test-prefix")
+        let errors = callEveryMutatingMethod(service, auth: auth)
+        #expect(errors.count == 7)
+        for (method, error) in errors {
+            #expect(error?.hasPrefix("rejected: not authorized for") == true, "\(method) was not rejected")
+        }
+        #expect(runner.calls.isEmpty)
+        #expect(runner.pipedInputs.isEmpty)
+        #expect(rightsRemoved.value == false)
+    }
+}
+
+@Test func authorizationForOneOperationIsRejectedForAnother() {
+    let auth = testAuth()
+    let runner = FakeRunner()
+    let service = HelperService(authorizer: ScopedAuthorizer(grants: [auth: [.unmount]]), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, ntfsmacPrefix: "/opt/test-prefix")
+
+    let mount = reply { service.mount(device: "disk2s1", driver: "ntfs-3g", mountPoint: nil, readOnly: false, recoveryKey: nil, authorization: auth, reply: $0) }
+    #expect(mount.error == "rejected: not authorized for mount")
+    let remove = reply { service.removeDependencies(authorization: auth, reply: $0) }
+    #expect(remove.error == "rejected: not authorized for remove")
+    #expect(runner.calls.isEmpty)
+
+    let unmount = reply { service.unmount(target: "disk2s1", authorization: auth, reply: $0) }
+    #expect(unmount.error == nil)
+    #expect(runner.calls.map(\.arguments) == [["unmount", "disk2s1"]])
+}
+
+@Test func replayedAuthorizationIsRejected() {
+    let auth = testAuth()
+    let runner = FakeRunner()
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, ntfsmacPrefix: "/opt/test-prefix")
+
+    #expect(reply { service.unmount(target: "disk2s1", authorization: auth, reply: $0) }.error == nil)
+    #expect(reply { service.unmount(target: "disk3s1", authorization: auth, reply: $0) }.error == "rejected: not authorized for unmount")
+    #expect(runner.calls.count == 1)
+}
+
+@Test func replayIsTrackedAcrossConnectionsSharingTheGuard() {
+    let auth = testAuth()
+    let sharedGuard = AuthorizationReplayGuard()
+    let a = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: sharedGuard, rightsRemover: {}, runner: FakeRunner(), ntfsmacPrefix: "/opt/test-prefix")
+    let b = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: sharedGuard, rightsRemover: {}, runner: FakeRunner(), ntfsmacPrefix: "/opt/test-prefix")
+    #expect(reply { a.teardown(sessionID: nil, authorization: auth, reply: $0) }.error == nil)
+    #expect(reply { b.teardown(sessionID: nil, authorization: auth, reply: $0) }.error == "rejected: not authorized for teardown")
+}
+
+@Test func oneAuthorizationCanCarryTwoDifferentRightsOnceEach() {
+    // Uninstall = remove + uninstall under one admin approval; each right still single-use.
+    let guardForTest = AuthorizationReplayGuard()
+    let auth = testAuth()
+    #expect(guardForTest.claim(externalForm: auth, operation: .remove))
+    #expect(guardForTest.claim(externalForm: auth, operation: .uninstall))
+    #expect(guardForTest.claim(externalForm: auth, operation: .remove) == false)
+}
+
+@Test func uninstallHelperRemovesTheAuthorizationRights() {
+    let rightsRemoved = Flag()
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: { rightsRemoved.set() }, runner: FakeRunner())
+    _ = reply { service.uninstallHelper(authorization: testAuth(), reply: $0) }
+    #expect(rightsRemoved.value)
+}
+
+@Test func readOnlyMethodsNeedNoAuthorization() {
+    let service = HelperService(authorizer: RejectAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: FakeRunner(), ntfsmacPrefix: "/opt/test-prefix", expectedCLITreeHash: "abc", fdaCheck: { true })
+    var version: String?
+    service.version { version = $0 }
+    #expect(version == "abc")
+    let status = reply { service.securityStatus(device: "disk2s1", reply: $0) }
+    #expect(status.error == nil)
+    var fda: Bool?
+    service.checkFDA { fda = $0 }
+    #expect(fda == true)
+}
+
+@Test func unmountAllValidatesEveryTargetBeforeRunningAny() {
+    let runner = FakeRunner()
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, ntfsmacPrefix: "/opt/test-prefix")
+    let bad = reply { service.unmountAll(targets: ["disk2s1", "/etc/passwd"], authorization: testAuth(), reply: $0) }
+    #expect(bad.error?.hasPrefix("rejected: unmount target") == true)
+    let empty = reply { service.unmountAll(targets: [], authorization: testAuth(), reply: $0) }
+    #expect(empty.error?.hasPrefix("rejected: unmountAll needs") == true)
+    let tooMany = reply { service.unmountAll(targets: Array(repeating: "disk2s1", count: maxUnmountAllTargets + 1), authorization: testAuth(), reply: $0) }
+    #expect(tooMany.error?.hasPrefix("rejected: unmountAll needs") == true)
+    #expect(runner.calls.isEmpty)
+}
+
+@Test func unmountAllUnmountsEachTargetThenReconcilesUnderOneAuthorization() throws {
+    let runner = FakeRunner()
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, ntfsmacPrefix: "/opt/test-prefix")
+    let result = reply { service.unmountAll(targets: ["disk2s1", "/Volumes/Data"], authorization: testAuth(), reply: $0) }
+    #expect(result.error == nil)
+    #expect(runner.calls == [
+        .init(executablePath: "/opt/test-prefix/bin/ntfsmac", arguments: ["unmount", "disk2s1"]),
+        .init(executablePath: "/opt/test-prefix/bin/ntfsmac", arguments: ["unmount", "/Volumes/Data"]),
+        .init(executablePath: "/opt/test-prefix/libexec/ntfsmac/lib/pf-teardown.sh", arguments: []),
+    ])
+    let decoded = try JSONDecoder().decode(CommandResult.self, from: try #require(result.data))
+    #expect(decoded.exitCode == 0)
+}
+
+@Test func everyRightDemandsAFreshAdminApproval() {
+    #expect(PrivilegedOperation.allCases.map(\.rightName) == [
+        "com.khr898.ntfsmac.mount", "com.khr898.ntfsmac.unmount", "com.khr898.ntfsmac.install",
+        "com.khr898.ntfsmac.remove", "com.khr898.ntfsmac.uninstall", "com.khr898.ntfsmac.teardown",
+    ])
+    #expect(OperationRights.matchesRule(PrivilegedOperation.ruleDefinition))
+    // A pre-created right with any weaker field must not be trusted.
+    for (key, weaker) in [("shared", true as Any), ("timeout", 300 as Any), ("allow-root", true as Any), ("class", "allow" as Any), ("group", "staff" as Any), ("authenticate-user", false as Any)] {
+        var rule = PrivilegedOperation.ruleDefinition
+        rule[key] = weaker
+        #expect(OperationRights.matchesRule(rule) == false, "weaker \(key) accepted")
+    }
+}
+
+@Test func systemVerifierRejectsMalformedExternalForms() {
+    let verifier = SystemAuthorizationVerifier()
+    #expect(verifier.verify(.mount, externalForm: Data()) == false)
+    #expect(verifier.verify(.mount, externalForm: Data(count: 31)) == false)
+}
+
+@Test func currentHelperDoesNotExportTheLegacyUnauthenticatedUninstall() {
+    #expect(HelperService.instancesRespond(to: NSSelectorFromString("uninstallHelperWithReply:")) == false)
+    #expect(HelperService.instancesRespond(to: NSSelectorFromString("uninstallHelperWithAuthorization:reply:")))
 }

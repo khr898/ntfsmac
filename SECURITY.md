@@ -37,6 +37,26 @@ time isn't SLA-backed, but security reports get priority over feature work.
 - **Privilege boundary:** every mount/unmount/pf/route action must route through the
   SMJobBless XPC helper. A code path that shells out to `sudo` directly from GUI code, or an
   XPC caller-identity check that can be spoofed, is a valid, high-priority report.
+- **Per-action authorization:** the helper's caller check (code-signing identifier) can't be
+  trusted with ad-hoc signing — any local program can sign itself with that identifier. So every
+  mutating helper call also carries an Authorization Services authorization for that operation's
+  own right (`com.khr898.ntfsmac.<op>`: admin must authenticate, `shared=false`, `timeout=0`,
+  `allow-root=false`). The helper verifies it without UI, accepts each authorization at most once
+  per operation, and refuses all mutating calls if a right is missing or was pre-created with a
+  weaker rule. The GUI destroys each authorization after its call. Read-only calls need none:
+
+  | Action | Password / Touch ID prompt |
+  |---|---|
+  | Mount a drive | every time |
+  | Unmount a drive | every time |
+  | Unmount all / Quit with drives mounted | once for all of them |
+  | First-run setup of the command-line tools | once per setup |
+  | Uninstall ntfsmac (Preferences) | once (covers both removal steps) |
+  | Listing drives, security status, Full Disk Access check | never (read-only) |
+  | CLI `ntfsmac mount` / `unmount` / `uninstall` | every time (`sudo -k`, no cached sudo session) |
+
+  A way to make the helper mount, unmount, stage, remove or uninstall without a fresh admin
+  approval is a valid, high-priority report.
 - **Homebrew CLI trust model:** `sudo ntfsmac mount` from the Homebrew tap runs scripts and
   binaries out of `/opt/homebrew/Cellar/ntfsmac/…`, which belongs to the user who installed
   Homebrew. That user — or anything running as them — can change what root executes there; this is

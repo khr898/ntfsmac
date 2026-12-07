@@ -59,7 +59,7 @@ private final class FakeStaleDetector: StaleHelperDetecting, Sendable {
         return try versionResult.get()
     }
 
-    func uninstallHelper() async throws -> CommandResult {
+    func uninstallStaleHelper() async throws -> CommandResult {
         uninstallCallCount += 1
         return CommandResult(output: "uninstalled", exitCode: 0)
     }

@@ -638,8 +638,8 @@ public struct PopoverContentView: View {
     /// already gone never blocks quitting. The mount does NOT survive a GUI restart by design.
     private func quit() {
         Task {
+            // One approval for every mounted drive; the helper reconciles sessions in the same call.
             await mountController.unmount()
-            _ = try? await helperClient.teardown()
             _ = try? await helperClient.exitHelper()
             NSApp.terminate(nil)
         }

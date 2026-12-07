@@ -132,6 +132,9 @@ public final class RemountController: ObservableObject {
                 errorMessage = nil
                 appState.state = .mountedReadWrite
             }
+        } catch OperationAuthorizationError.cancelled {
+            // Password sheet dismissed: the drive is still mounted read-only, as before.
+            appState.state = .mountedReadOnlyDirty
         } catch {
             fail(MountController.describe(error))
         }

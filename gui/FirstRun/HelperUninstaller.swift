@@ -6,8 +6,10 @@ import HelperShared
 /// wrapping a real `NSXPCConnection`, no seam of its own to fake in tests.
 @MainActor
 public protocol HelperUninstalling {
-    func removeDependencies() async throws -> CommandResult
-    func uninstallHelper() async throws -> CommandResult
+    /// One administrator approval covering both steps below (T12a).
+    func authorizeUninstall() async throws -> OperationGrant
+    func removeDependencies(using grant: OperationGrant) async throws -> CommandResult
+    func uninstallHelper(using grant: OperationGrant) async throws -> CommandResult
 }
 
 extension HelperClient: HelperUninstalling {}
@@ -43,16 +45,24 @@ public final class HelperUninstaller: ObservableObject {
     public func uninstallEverything() async {
         guard state != .removingDependencies, state != .removingHelper else { return }
 
-        state = .removingDependencies
         do {
-            let depsResult = try await client.removeDependencies()
+            let grant: OperationGrant
+            do {
+                grant = try await client.authorizeUninstall()
+            } catch OperationAuthorizationError.cancelled {
+                return
+            }
+            defer { grant.release() }
+
+            state = .removingDependencies
+            let depsResult = try await client.removeDependencies(using: grant)
             guard depsResult.exitCode == 0 else {
                 state = .failed(depsResult.output)
                 return
             }
 
             state = .removingHelper
-            let helperResult = try await client.uninstallHelper()
+            let helperResult = try await client.uninstallHelper(using: grant)
             guard helperResult.exitCode == 0 else {
                 state = .failed(helperResult.output)
                 return

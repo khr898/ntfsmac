@@ -245,6 +245,10 @@ public struct CommandResult: Codable, Sendable {
 /// `listDrives`/`status`/`diagnose` are deliberately absent:
 /// each is read-only and explicitly Don't-listed as privileged in their own units
 /// (`3-drive-detect`, `3-status-speed`, `3-diagnose-ui` all call the CLI directly, unprivileged).
+/// Every mutating method takes `authorization`: the external form of an Authorization Services
+/// authorization holding that operation's right (`OperationAuthorization.swift`). It is checked,
+/// and spent, before any input is acted on. Read-only methods (`version`, `listDrives`,
+/// `securityStatus`, `checkFDA`) and `exitHelper` (self-exit only, refused while mounted) take none.
 @objc public protocol HelperXPCProtocol {
     /// `device` is re-validated against `deviceNamePattern` inside the helper before any shell
     /// call — never trusts the caller (§3). `driver`'s raw value must match `FsDriver`.
@@ -253,28 +257,33 @@ public struct CommandResult: Codable, Sendable {
     /// anylinuxfs/ntfs-3g have no mode-request flag of their own (confirmed: no `force`/mode
     /// field on `MountCmd` in the vendored `cli.rs`; ntfs-3g's own dirty-journal check is the
     /// only thing that can *also* force read-only, independent of this flag).
-    func mount(device: String, driver: String, mountPoint: String?, readOnly: Bool, recoveryKey: String?, reply: @escaping (Data?, String?) -> Void)
+    func mount(device: String, driver: String, mountPoint: String?, readOnly: Bool, recoveryKey: String?, authorization: Data, reply: @escaping (Data?, String?) -> Void)
 
     /// `target` is re-validated against `isValidUnmountTarget` inside the helper.
-    func unmount(target: String, reply: @escaping (Data?, String?) -> Void)
+    func unmount(target: String, authorization: Data, reply: @escaping (Data?, String?) -> Void)
+
+    /// Quit with drives mounted: every target is validated before any runs, all are unmounted
+    /// under one `.unmount` authorization (one password sheet), then stale sessions are
+    /// reconciled. At most `maxUnmountAllTargets` targets.
+    func unmountAll(targets: [String], authorization: Data, reply: @escaping (Data?, String?) -> Void)
 
     /// Removes one recorded session, or reconciles stale sessions when nil. Never flushes a
     /// global/shared anchor, so one mount cannot invalidate another mount's protection.
-    func teardown(sessionID: String?, reply: @escaping (Data?, String?) -> Void)
+    func teardown(sessionID: String?, authorization: Data, reply: @escaping (Data?, String?) -> Void)
 
     /// Removes `installPrefix` (CLI + vendored dependencies, same tree `cli/commands/
     /// uninstall.sh` targets) plus the real invoking user's `~/.anylinuxfs` (rootfs cache +
     /// config.toml) and `~/Library/Logs/anylinuxfs*.log` — never the helper itself (see
     /// `uninstallHelper`). Rejects while any NFS mount is active, same safety check
     /// `uninstall.sh` makes.
-    func removeDependencies(reply: @escaping (Data?, String?) -> Void)
+    func removeDependencies(authorization: Data, reply: @escaping (Data?, String?) -> Void)
 
     /// Un-blesses this helper: deletes its own `/Library/LaunchDaemons` plist and
     /// `/Library/PrivilegedHelperTools` binary, replies to the client, then `launchctl bootout`s
     /// its own launchd job last. The last XPC call any client should make — the mach service is
     /// gone once this returns. Combined with `removeDependencies`, this is what lets "drag the
     /// app to Trash" leave zero leftovers.
-    func uninstallHelper(reply: @escaping (Data?, String?) -> Void)
+    func uninstallHelper(authorization: Data, reply: @escaping (Data?, String?) -> Void)
 
     /// Runs the bundled `install.sh` (staged read-only inside the calling app's own
     /// `Contents/Resources/cli-src/`, `build/package-app.sh`) as this already-root helper
@@ -283,7 +292,7 @@ public struct CommandResult: Codable, Sendable {
     /// the caller) before any shell call — must resolve to a real file whose path literally
     /// ends `/Contents/Resources/cli-src/install.sh`, the one fixed layout this script ever
     /// produces; nothing else is accepted regardless of what the GUI sends.
-    func stageCLI(installScriptPath: String, reply: @escaping (Data?, String?) -> Void)
+    func stageCLI(installScriptPath: String, authorization: Data, reply: @escaping (Data?, String?) -> Void)
 
     /// Reports the CLI tree hash this specific running helper binary was built with
     /// (`expectedCLITreeHash`, same value `stageCLI` gates on). Has nothing to do with staging —
@@ -316,6 +325,27 @@ public struct CommandResult: Codable, Sendable {
     /// root-only per-session state against live PF/route/mount state and prints only fixed
     /// security_* tokens. `device` is re-validated here. Mutates nothing.
     func securityStatus(device: String, reply: @escaping (Data?, String?) -> Void)
+}
+
+/// The pre-T12 unauthenticated uninstall selector (`uninstallHelperWithReply:`). Only the GUI uses
+/// it, and only to clear a *stale* helper left by an older build before re-blessing; the current
+/// helper does not export it, so it is not a way around authorization.
+@objc public protocol LegacyHelperUninstallXPCProtocol {
+    func uninstallHelper(reply: @escaping (Data?, String?) -> Void)
+}
+
+public let maxUnmountAllTargets = 64
+
+/// The one place both ends build the XPC interface, so collection argument classes match.
+public func makeHelperXPCInterface() -> NSXPCInterface {
+    let interface = NSXPCInterface(with: HelperXPCProtocol.self)
+    interface.setClasses(
+        NSSet(array: [NSArray.self, NSString.self]) as! Set<AnyHashable>,
+        for: #selector(HelperXPCProtocol.unmountAll(targets:authorization:reply:)),
+        argumentIndex: 0,
+        ofReply: false
+    )
+    return interface
 }
 
 /// Seam for `HelperService` so unit tests can assert on the exact argv built for a request
@@ -527,6 +557,9 @@ public final class HelperService: NSObject, HelperXPCProtocol {
     private let exitSink: @Sendable () -> Void
     private let fdaCheck: (@Sendable () -> Bool)?
     private let stagingRoot: String
+    private let authorizer: AuthorizationVerifying
+    private let replayGuard: AuthorizationReplayGuard
+    private let rightsRemover: @Sendable () -> Void
 
     /// `ntfsmacPrefix`, when passed (tests only), pins the CLI location instead of resolving it
     /// live. Production always passes `nil` so every privileged call below re-runs
@@ -544,7 +577,12 @@ public final class HelperService: NSObject, HelperXPCProtocol {
     /// with this binary; tests inject their own known-good hash instead of depending on a real
     /// build having run. `stagingRoot` is injectable for tests only (never read from the
     /// environment); production always uses `helperStagingRoot`.
+    /// `authorizer`/`replayGuard`/`rightsRemover` default to the real Authorization Services
+    /// pieces; tests inject fakes (and a private replay guard per service).
     public init(
+        authorizer: AuthorizationVerifying = SystemAuthorizationVerifier(),
+        replayGuard: AuthorizationReplayGuard = .shared,
+        rightsRemover: @Sendable @escaping () -> Void = { OperationRights.removeAll() },
         runner: PrivilegedCommandRunning,
         ntfsmacPrefix: String? = nil,
         expectedCLITreeHash: String = GeneratedCLIManifest.expectedTreeHashHex,
@@ -562,6 +600,21 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         self.exitSink = exitSink
         self.fdaCheck = fdaCheck
         self.stagingRoot = stagingRoot
+        self.authorizer = authorizer
+        self.replayGuard = replayGuard
+        self.rightsRemover = rightsRemover
+    }
+
+    /// Spends `authorization` for `operation`; on failure replies with a rejection. Runs before any
+    /// input is used, so an unauthorized caller learns nothing beyond "not authorized".
+    private func authorize(_ operation: PrivilegedOperation, _ authorization: Data, reply: (Data?, String?) -> Void) -> Bool {
+        guard replayGuard.claim(externalForm: authorization, operation: operation),
+              authorizer.verify(operation, externalForm: authorization)
+        else {
+            reply(nil, "rejected: not authorized for \(operation.rawValue)")
+            return false
+        }
+        return true
     }
 
     private func encode(_ result: CommandResult, reply: (Data?, String?) -> Void) {
@@ -572,7 +625,8 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         reply(data, nil)
     }
 
-    public func mount(device: String, driver: String, mountPoint: String?, readOnly: Bool, recoveryKey: String?, reply: @escaping (Data?, String?) -> Void) {
+    public func mount(device: String, driver: String, mountPoint: String?, readOnly: Bool, recoveryKey: String?, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
+        guard authorize(.mount, authorization, reply: reply) else { return }
         Self.mutationLock.lock()
         defer { Self.mutationLock.unlock() }
         guard validateDevice(device) else {
@@ -613,7 +667,8 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         encode(result, reply: reply)
     }
 
-    public func unmount(target: String, reply: @escaping (Data?, String?) -> Void) {
+    public func unmount(target: String, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
+        guard authorize(.unmount, authorization, reply: reply) else { return }
         Self.mutationLock.lock()
         defer { Self.mutationLock.unlock() }
         guard isValidUnmountTarget(target) else {
@@ -624,7 +679,34 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         encode(result, reply: reply)
     }
 
-    public func teardown(sessionID: String?, reply: @escaping (Data?, String?) -> Void) {
+    public func unmountAll(targets: [String], authorization: Data, reply: @escaping (Data?, String?) -> Void) {
+        guard authorize(.unmount, authorization, reply: reply) else { return }
+        Self.mutationLock.lock()
+        defer { Self.mutationLock.unlock() }
+        guard !targets.isEmpty, targets.count <= maxUnmountAllTargets else {
+            reply(nil, "rejected: unmountAll needs 1...\(maxUnmountAllTargets) targets")
+            return
+        }
+        if let bad = targets.first(where: { !isValidUnmountTarget($0) }) {
+            reply(nil, "rejected: unmount target \"\(bad)\" is neither a valid device nor a /Volumes/ path")
+            return
+        }
+        let prefix = resolvePrefix()
+        var outputs: [String] = []
+        var firstFailure: Int32 = 0
+        for target in targets {
+            let result = runner.run("\(prefix)/bin/ntfsmac", ["unmount", target], timeout: 30.0)
+            if !result.output.isEmpty { outputs.append(result.output) }
+            if result.exitCode != 0 && firstFailure == 0 { firstFailure = result.exitCode }
+        }
+        // Same reconcile the GUI's Quit used to request separately; covered by this one approval.
+        let reconcile = runner.run("\(prefix)/libexec/ntfsmac/lib/pf-teardown.sh", [], timeout: 30.0)
+        if !reconcile.output.isEmpty { outputs.append(reconcile.output) }
+        encode(CommandResult(output: outputs.joined(separator: "\n"), exitCode: firstFailure), reply: reply)
+    }
+
+    public func teardown(sessionID: String?, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
+        guard authorize(.teardown, authorization, reply: reply) else { return }
         Self.mutationLock.lock()
         defer { Self.mutationLock.unlock() }
         if let sessionID, !validateDevice(sessionID) {
@@ -637,7 +719,8 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         encode(result, reply: reply)
     }
 
-    public func removeDependencies(reply: @escaping (Data?, String?) -> Void) {
+    public func removeDependencies(authorization: Data, reply: @escaping (Data?, String?) -> Void) {
+        guard authorize(.remove, authorization, reply: reply) else { return }
         Self.mutationLock.lock()
         defer { Self.mutationLock.unlock() }
         guard noActiveNfsMount() else {
@@ -712,7 +795,8 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         runner.run("/sbin/mount", ["-t", "nfs"]).output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    public func stageCLI(installScriptPath: String, reply: @escaping (Data?, String?) -> Void) {
+    public func stageCLI(installScriptPath: String, authorization: Data, reply: @escaping (Data?, String?) -> Void) {
+        guard authorize(.install, authorization, reply: reply) else { return }
         Self.mutationLock.lock()
         defer { Self.mutationLock.unlock() }
         guard isValidStageCLIPath(installScriptPath) else {
@@ -870,10 +954,12 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         }
     }
 
-    public func uninstallHelper(reply: @escaping (Data?, String?) -> Void) {
+    public func uninstallHelper(authorization: Data, reply: @escaping (Data?, String?) -> Void) {
+        guard authorize(.uninstall, authorization, reply: reply) else { return }
         Self.mutationLock.lock()
         defer { Self.mutationLock.unlock() }
         let label = helperMachServiceName
+        rightsRemover()
         _ = runner.run("/bin/rm", ["-f", "/Library/LaunchDaemons/\(label).plist"])
         // Deleting our own running binary is safe on Unix — the inode stays valid until this
         // process exits.

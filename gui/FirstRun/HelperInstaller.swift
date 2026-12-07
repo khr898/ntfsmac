@@ -162,7 +162,8 @@ public struct RealHelperInstallService: HelperInstallService {
 @MainActor
 public protocol StaleHelperDetecting: Sendable {
     func version() async throws -> String
-    func uninstallHelper() async throws -> CommandResult
+    /// Old build's helper only; see `HelperClient.uninstallStaleHelper`.
+    func uninstallStaleHelper() async throws -> CommandResult
 }
 
 extension HelperClient: StaleHelperDetecting {}
@@ -266,7 +267,7 @@ public final class HelperInstaller: ObservableObject {
         // failure next, with no trail pointing back at the actual root cause. Best-effort
         // discard-and-continue is still correct (SMJobBless's own install path recovers
         // regardless), but it should leave a diagnostic trail.
-        let staleUninstallResult = await withStaleCheckTimeout { [staleDetector] in try await staleDetector.uninstallHelper() }
+        let staleUninstallResult = await withStaleCheckTimeout { [staleDetector] in try await staleDetector.uninstallStaleHelper() }
         if let staleUninstallResult {
             helperInstallerLog.notice("stale helper uninstall: exitCode=\(staleUninstallResult.exitCode, privacy: .public) output=\(staleUninstallResult.output, privacy: .public)")
         } else {
