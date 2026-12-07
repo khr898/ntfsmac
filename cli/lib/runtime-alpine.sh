@@ -6,6 +6,10 @@
 # The cache directory is versioned so upgrades and rollbacks are side-by-side and never delete an
 # existing ~/.anylinuxfs/alpine cache created by older releases.
 
+# Guest setup profile (see build/lib/guest-profile.sh): hash of the files that decide what the
+# first-boot guest setup installs and prunes. The build HARD-STOPs if this drifts from those files.
+NTFSMAC_GUEST_PROFILE="62d73cd545bb"
+
 runtime_alpine_load() {
   if ! command -v lock_get >/dev/null 2>&1; then
     echo "runtime-alpine: lock_get is unavailable (source build/lib/lock.sh first)" >&2
@@ -57,8 +61,8 @@ runtime_alpine_load() {
   # immutable digest-only reference; build/init-rootfs.sh separately proves that ALPINE_TAG's arm64
   # manifest resolves to this exact digest before either runtime binary is produced.
   ALPINE_RUNTIME_REF="docker.io/library/alpine@${digest}"
-  ALPINE_RUNTIME_BASE_DIR="alpine-${tag}-${digest_hex:0:12}-${commit:0:12}"
-  ALPINE_RUNTIME_VERSION="ntfsmac-alpine-v1|tag=${tag}|digest=${digest}|anylinuxfs=${commit}"
+  ALPINE_RUNTIME_BASE_DIR="alpine-${tag}-${digest_hex:0:12}-${commit:0:12}-g${NTFSMAC_GUEST_PROFILE:0:8}"
+  ALPINE_RUNTIME_VERSION="ntfsmac-alpine-v2|tag=${tag}|digest=${digest}|anylinuxfs=${commit}|guest=${NTFSMAC_GUEST_PROFILE}"
   export ALPINE_RUNTIME_TAG ALPINE_RUNTIME_DIGEST ALPINE_RUNTIME_REF
   export ALPINE_RUNTIME_BASE_DIR ALPINE_RUNTIME_VERSION
 }

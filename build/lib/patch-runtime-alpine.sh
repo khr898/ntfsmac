@@ -2,8 +2,13 @@
 # Deterministic source transformations applied only to scratch build copies of pinned anylinuxfs.
 # The vendored submodule remains byte-for-byte at ANYLINUXFS_COMMIT.
 
+# shellcheck source=guest-profile.sh
+source "$(dirname "${BASH_SOURCE[0]}")/guest-profile.sh"
+_PATCH_RUNTIME_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
 patch_anylinuxfs_runtime_alpine() {
   local build_root="$1"
+  guest_profile_verify "$_PATCH_RUNTIME_REPO_ROOT" || return 1
   python3 - "$build_root" "$ALPINE_RUNTIME_REF" "$ALPINE_RUNTIME_BASE_DIR" "$ALPINE_RUNTIME_VERSION" <<'PYEOF'
 from pathlib import Path
 import sys
@@ -128,6 +133,7 @@ PYEOF
 
 patch_init_rootfs_runtime_alpine() {
   local init_rootfs_dir="$1"
+  guest_profile_verify "$_PATCH_RUNTIME_REPO_ROOT" || return 1
   python3 - "$init_rootfs_dir/main.go" "$ALPINE_RUNTIME_REF" <<'PYEOF'
 from pathlib import Path
 import sys

@@ -39,6 +39,26 @@ make_initialized_cache() {
   [[ "$ALPINE_RUNTIME_REF" != *":${ALPINE_RUNTIME_TAG}@"* ]]
 }
 
+@test "cache directory and marker carry the guest setup profile" {
+  [[ "$NTFSMAC_GUEST_PROFILE" =~ ^[0-9a-f]{12}$ ]] || false
+  [[ "$ALPINE_RUNTIME_BASE_DIR" == *"-g${NTFSMAC_GUEST_PROFILE:0:8}" ]] || false
+  [[ "$ALPINE_RUNTIME_VERSION" == "ntfsmac-alpine-v2|"*"|guest=${NTFSMAC_GUEST_PROFILE}" ]] || false
+}
+
+@test "a cache built by an older guest setup is left untouched and a fresh one is initialized" {
+  local digest_hex old_base
+  digest_hex="${ALPINE_RUNTIME_DIGEST#sha256:}"
+  old_base="$TEST_HOME/.anylinuxfs/alpine-${ALPINE_RUNTIME_TAG}-${digest_hex:0:12}-$(lock_get ANYLINUXFS_COMMIT | cut -c1-12)"
+  mkdir -p "$old_base/rootfs"
+  printf 'ntfsmac-alpine-v1|tag=%s|digest=%s' "$ALPINE_RUNTIME_TAG" "$ALPINE_RUNTIME_DIGEST" > "$old_base/rootfs.ver"
+  [ "$old_base" != "$(runtime_alpine_cache_path "$TEST_HOME")" ]
+  run runtime_alpine_cache_state "$TEST_HOME"
+  [ "$output" = "not_initialized" ]
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -eq 0 ]
+  [ -f "$old_base/rootfs.ver" ]
+}
+
 @test "clean initialization is reported without touching disk or starting a download" {
   run runtime_alpine_cache_state "$TEST_HOME"
   [ "$status" -eq 0 ]
