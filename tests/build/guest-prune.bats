@@ -191,7 +191,7 @@ PYEOF
 @test "the download trim runs only for default packages and falls back to a plain install" {
   render_vm_setup 1
   local guard community virtual upgrade fallback
-  guard="$(grep -n '^if \[ "$NTFSMAC_GUEST_PRUNE" = 1 \]; then$' "$WORK/vm-setup.sh" | cut -d: -f1)"
+  guard="$(grep -n '^if \[ "$NTFSMAC_GUEST_PRUNE" = 1 \]; then$' "$WORK/vm-setup.sh" | head -n 1 | cut -d: -f1)"
   community="$(grep -nF "sed -i '/\\/community\$/d' /etc/apk/repositories" "$WORK/vm-setup.sh" | cut -d: -f1)"
   virtual="$(grep -nF 'apk --no-network --no-cache add --virtual python3 >/dev/null 2>&1 || true' "$WORK/vm-setup.sh" | cut -d: -f1)"
   upgrade="$(grep -nx 'apk --update --no-cache upgrade || exit 1' "$WORK/vm-setup.sh" | cut -d: -f1)"

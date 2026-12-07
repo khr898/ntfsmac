@@ -34,7 +34,7 @@ setup() {
 @test "trimmed package list matches the KEEP decisions exactly" {
   run env LC_ALL=C sort "$TRIMMED"
   [ "$status" -eq 0 ]
-  expected=$'!python3-pyc\nbash\nblkid\ncryptsetup\nlsblk\nlvm2\nmount\nnfs-utils\nntfs-3g\nsquashfs-tools'
+  expected=$'!python3-pyc\nbash\nblkid\ncryptsetup\nlsblk\nlvm2\nmount\nnfs-utils\nntfs-3g'
   [ "$output" = "$expected" ]
 }
 

@@ -141,6 +141,14 @@ decision, not because it changed the package list — it didn't.
 **Net result: 13 → 9 packages.** `bash blkid cryptsetup lsblk lvm2 mount nfs-utils ntfs-3g squashfs-tools`
 written to `build/alpine-packages.trimmed.txt`.
 
+**`squashfs-tools` moved out of the default list (2026-12-07, perf trim):** the pinned
+`modules.squashfs` (`LIBKRUNFW_MODULES_SHA256`) contains only `fs/zfs/spl.ko` and `fs/zfs/zfs.ko`
+(read from `modules.dep` of an extracted cache); ext4, ntfs3, fuse, nfs, nfsd, loop, dm-mod, dm-crypt,
+xts and ccm are all in `modules.builtin`, and nohajc's entrypoint.sh stubs its module check. With
+default packages the guest skips the extraction; with custom packages (e.g. `zfs`) vm-setup.sh
+installs `squashfs-tools` itself and extracts the modules exactly as before. A new libkrunfw pin
+must re-audit this (`tests/build/guest-modules.bats` pins the audited hash).
+
 **`!python3-pyc` (2026-12-07, perf trim):** a world *conflict* constraint, not a package. `nfs-utils`
 hard-depends on `python3`; Alpine's `python3-pyc` is `install_if` `python3`, so it silently pulls
 `python3-pycache-pyc0` (4.2 MB download, 10.8 MB installed, APKINDEX v3.23 aarch64). Nothing on the

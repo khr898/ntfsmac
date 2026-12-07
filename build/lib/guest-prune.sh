@@ -177,7 +177,7 @@ ntfsmac_prune() {
     rm -rf "$_stage"
     echo "ntfsmac-prune: removed $_moved paths"
   fi
-  if [ -z "$_root" ] && command -v depmod >/dev/null 2>&1; then
+  if [ -z "$_root" ] && [ -d "/lib/modules/$(uname -r)" ] && command -v depmod >/dev/null 2>&1; then
     depmod -a
   fi
   return 0

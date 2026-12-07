@@ -298,6 +298,29 @@ ntfsmac_add() { apk --update --no-cache add %s; }
 ntfsmac_add || { apk --no-network --no-cache del python3 >/dev/null 2>&1; ntfsmac_add; }''',
     ),
     (
+        '''MOD_PATH="modules/$(uname -r)"
+cd /lib
+mkdir -p $MOD_PATH
+unsquashfs -mem 32M -d $MOD_PATH modules.squashfs
+rm modules.squashfs
+depmod -a
+''',
+        '''if [ "$NTFSMAC_GUEST_PRUNE" = 1 ]; then
+  # ntfsmac: the pinned modules.squashfs holds only ZFS (spl.ko, zfs.ko); everything ntfsmac mounts
+  # with is built into the kernel and entrypoint.sh never runs modprobe, so skip the extraction.
+  rm -f /lib/modules.squashfs
+else
+apk --update --no-cache add squashfs-tools
+MOD_PATH="modules/$(uname -r)"
+cd /lib
+mkdir -p $MOD_PATH
+unsquashfs -mem 32M -d $MOD_PATH modules.squashfs
+rm modules.squashfs
+depmod -a
+fi
+''',
+    ),
+    (
         '''mkdir /.config /.cache
 `, setupScript, packagesStr)''',
         '''mkdir /.config /.cache
