@@ -38,7 +38,8 @@ make_guest_tree() {
     /usr/lib/libkdb5.so.10.0 /usr/lib/krb5/plugins/kdb/db2.so /usr/lib/liblvm2cmd.so.2.03 \
     /usr/lib/device-mapper/libdevmapper-event-lvm2thin.so /sbin/integritysetup /usr/lib/bash/stat \
     /usr/bin/unsquashfs /usr/bin/mksquashfs /usr/lib/libzstd.so.1.5.7 /lib/modules/6.12.62/fs/zfs/zfs.ko \
-    /usr/lib/engines-3/afalg.so /bin/lowntfs-3g /usr/bin/scanelf; do
+    /usr/lib/engines-3/afalg.so /bin/lowntfs-3g /usr/bin/scanelf /sbin/apk /usr/lib/libssl.so.3 \
+    /usr/share/apk/keys/aarch64/k.rsa.pub /etc/ssl/certs/ca-certificates.crt; do
     mkdir -p "$ROOT$(dirname "$path")"
     printf 'prune %s\n' "$path" > "$ROOT$path"
   done
@@ -54,6 +55,10 @@ make_guest_tree() {
   printf 'lib\n' > "$ROOT/usr/lib/libncursesw.so.6.5"
   printf 'lib\n' > "$ROOT/usr/lib/libreadline.so.8.3"
   printf 'lib\n' > "$ROOT/usr/lib/libdevmapper-event.so.1.02"
+  mkdir -p "$ROOT/etc/ssl" "$ROOT/lib/apk/db" "$ROOT/etc/apk"
+  printf 'conf\n' > "$ROOT/etc/ssl/openssl.cnf"
+  printf 'P:ntfs-3g\n' > "$ROOT/lib/apk/db/installed"
+  printf 'bash\n' > "$ROOT/etc/apk/world"
 }
 
 run_prune() {
@@ -82,7 +87,8 @@ snapshot() {
   done < <(keep_paths)
   for path in /lib/modules/6.12.62/modules.builtin /usr/lib/libcrypto.so.3 /usr/lib/libtirpc.so.3.0.0 \
               /usr/lib/libgssapi_krb5.so.2.2 /usr/lib/libz.so.1.3.2 /usr/lib/libncursesw.so.6.5 \
-              /usr/lib/libreadline.so.8.3 /usr/lib/libdevmapper-event.so.1.02; do
+              /usr/lib/libreadline.so.8.3 /usr/lib/libdevmapper-event.so.1.02 /etc/ssl/openssl.cnf \
+              /lib/apk/db/installed /etc/apk/world; do
     [ -f "$ROOT$path" ] || { echo "shared library removed: $path"; false; }
   done
   [ ! -e "$ROOT/.ntfsmac-prune" ]

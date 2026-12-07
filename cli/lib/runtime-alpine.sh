@@ -8,7 +8,7 @@
 
 # Guest setup profile (see build/lib/guest-profile.sh): hash of the files that decide what the
 # first-boot guest setup installs and prunes. The build HARD-STOPs if this drifts from those files.
-NTFSMAC_GUEST_PROFILE="2a74518fda41"
+NTFSMAC_GUEST_PROFILE="8ab371c2fc20"
 
 runtime_alpine_load() {
   if ! command -v lock_get >/dev/null 2>&1; then

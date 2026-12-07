@@ -10,6 +10,10 @@
 # is load-checked with the musl loader. If one check fails, everything is moved back. The prune is
 # skipped when the user configured custom packages or a setup script, since those may need any of it.
 #
+# apk-tools and the TLS stack only it uses go too: every package is installed by then, so the
+# upstream "anylinuxfs apk add/del" command fails cleanly ("apk: not found") on a pruned guest.
+# Custom packages belong in config.toml, which re-initializes the guest and skips this prune.
+#
 # Go fmt.Sprintf embeds this file: it must not contain a backtick, and the patch escapes percent signs.
 
 NTFSMAC_PRUNE_PATHS="
@@ -93,6 +97,16 @@ NTFSMAC_PRUNE_PATHS="
 /usr/share/man
 /usr/share/doc
 /usr/share/info
+/sbin/apk
+/usr/lib/libapk*
+/usr/lib/libssl*
+/usr/share/apk
+/etc/apk/keys
+/etc/ssl/certs
+/etc/ssl/cert.pem
+/etc/ssl/*.dist
+/etc/ssl/ct_log_list.cnf
+/var/cache/apk
 "
 
 # Each must exist and load with every library it links after the prune.
@@ -113,7 +127,6 @@ NTFSMAC_PRUNE_KEEP="
 /usr/sbin/exportfs
 /usr/sbin/rpc.mountd
 /usr/sbin/rpc.nfsd
-/sbin/apk
 /usr/lib/ossl-modules/legacy.so
 "
 
