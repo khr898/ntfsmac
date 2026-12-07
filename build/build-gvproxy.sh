@@ -65,7 +65,9 @@ main() {
 
   use_locked_go_toolchain || exit 1
   echo "build-gvproxy: building gvproxy @ $commit"
-  (cd "$CACHE_DIR" && go build -o "$BIN_DIR/gvproxy" ./cmd/gvproxy)
+  # -trimpath keeps the builder's home directory out of the binary; -s -w drop symbol and DWARF
+  # tables (panics still name functions through the retained pclntab).
+  (cd "$CACHE_DIR" && go build -trimpath -ldflags="-s -w" -o "$BIN_DIR/gvproxy" ./cmd/gvproxy)
   chmod +x "$BIN_DIR/gvproxy"
   echo "build-gvproxy: done — $BIN_DIR/gvproxy"
 }

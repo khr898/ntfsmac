@@ -179,7 +179,8 @@ PYEOF
   if ! (cd "$CACHE_DIR/anylinuxfs" && \
         PKG_CONFIG_PATH="$libblkid_stage/lib/pkgconfig" \
         PKG_CONFIG_ALL_STATIC=1 \
-        cargo build --release 2>&1); then
+        CARGO_PROFILE_RELEASE_STRIP=symbols \
+        cargo build --release --config "$(rust_release_config aarch64-apple-darwin)" 2>&1); then
     echo "build-all: HARD-STOP — anylinuxfs fails to compile even with default features (a real build error). See output above." >&2
     return 1
   fi
@@ -203,8 +204,19 @@ PYEOF
   }
 }
 
+# Shipped Rust binaries carry no symbol tables and no build-machine paths: panic locations otherwise
+# embed $HOME (the builder's username) and the scratch build directory. The flags go through
+# --config so they join, not replace, each crate's own target rustflags (vmproxy's linker setup).
+rust_release_config() {
+  local target="$1"
+  printf 'target.%s.rustflags=["--remap-path-prefix=%s=~","--remap-path-prefix=%s=/build"]' \
+    "$target" "$HOME" "$CACHE_DIR"
+}
+
 build_vmproxy() {
-  if ! (cd "$CACHE_DIR/vmproxy" && cargo build --release --target aarch64-unknown-linux-musl 2>&1); then
+  if ! (cd "$CACHE_DIR/vmproxy" && CARGO_PROFILE_RELEASE_STRIP=symbols \
+        cargo build --release --target aarch64-unknown-linux-musl \
+          --config "$(rust_release_config aarch64-unknown-linux-musl)" 2>&1); then
     echo "build-all: HARD-STOP — vmproxy fails to compile. See output above." >&2
     return 1
   fi
