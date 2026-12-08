@@ -8,6 +8,8 @@
 #   3. archives the guest cache (rootfs + rootfs.ver, no OCI layers) to vendor/guest/guest.tar.zst
 #      with bsdtar --xattrs: libkrun keeps guest ownership/mode in the user.containers.override_stat
 #      xattr, so xattrs, symlinks and hardlinks must survive (tests/build/build-guest.bats),
+#      after emptying logs/caches/tmp, a HARD-STOP leak audit (this Mac's paths, names, password
+#      URLs), one fixed mtime and root as the header owner, so the archive is reproducible,
 #   4. writes build/guest.lock: the archive's sha256 and the runtime version it was built for.
 # Commit guest-manifest.txt and guest.lock; the archive itself ships in the release packages.
 #
@@ -50,6 +52,43 @@ strip_host_xattrs() {
   done
 }
 
+# Empties what the first boot leaves behind that says when and where the guest was built: apk's log
+# (with build times), package caches, tmp and shell history. Guest config is left as it is.
+scrub_guest() {
+  local dir
+  for dir in var/log var/cache tmp; do
+    if [[ -d "$1/$dir" && ! -L "$1/$dir" ]]; then
+      find "$1/$dir" -mindepth 1 -delete
+    fi
+  done
+  rm -f "$1"/root/.*_history
+}
+
+# audit_guest_leaks <rootfs> — HARD-STOP if any file (binaries included) holds this Mac's home path,
+# any /Users/ path, its user or host name, or a URL with a password in it (a proxy, say). Prints the
+# files, never the matched text.
+audit_guest_leaks() {
+  local user host hits patterns=(-e "/Users/")
+  user="$(id -un)"
+  host="$(hostname -s 2>/dev/null || true)"
+  [[ "$HOME" != / && -n "$HOME" ]] && patterns+=(-e "$HOME")
+  [[ ${#user} -ge 3 && "$user" != root ]] && patterns+=(-e "$user")
+  [[ ${#host} -ge 3 && "$host" != localhost ]] && patterns+=(-e "$host")
+  hits="$( { grep -rlaF "${patterns[@]}" "$1" 2>/dev/null || true
+             grep -rlaE '[A-Za-z][A-Za-z0-9+.-]*://[^/:@[:space:]]+:[^/@[:space:]]+@' "$1" 2>/dev/null || true
+           } | LC_ALL=C sort -u)"
+  if [[ -n "$hits" ]]; then
+    printf '  %s\n' "${hits//"$1"/rootfs}" >&2
+    stop "the guest holds this Mac's paths, names or a password URL (files above); not archiving it"
+  fi
+}
+
+# Sets every entry to one fixed time (2000-01-01 UTC) so the archive says nothing about when it was
+# built and the same guest always gives the same sha256.
+fix_guest_times() {
+  find "$@" -exec env TZ=UTC touch -h -t 200001010000 {} +
+}
+
 # first_boot <work> — installs the built tree into a scratch prefix and runs `anylinuxfs init` with a
 # fresh profile, the same first boot `ntfsmac mount` ran before T16c. Prints the profile folder.
 first_boot() {
@@ -77,7 +116,7 @@ main() {
       --lock) lock="${2:?}"; shift 2 ;;
       --manifest) manifest="${2:?}"; shift 2 ;;
       --skip-verify-trim) skip_trim=1; shift ;;
-      -h|--help) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; return 0 ;;
+      -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; return 0 ;;
       *) stop "unknown argument: $1" ;;
     esac
   done
@@ -110,11 +149,14 @@ main() {
   packages="$(guest_manifest "$cache/rootfs")"
   [[ -n "$packages" ]] || stop "the guest has no installed packages"
 
+  scrub_guest "$cache/rootfs"
+  audit_guest_leaks "$cache/rootfs"
   strip_host_xattrs "$cache"
+  fix_guest_times "$cache/rootfs.ver" "$cache/rootfs"
   mkdir -p "$out"
   local archive="$out/guest.tar.zst" tmp_archive
   tmp_archive="$(mktemp "$out/.guest.tar.zst.XXXXXX")"
-  if ! /usr/bin/tar -c --xattrs --zstd --exclude ./oci -f "$tmp_archive" -C "$cache" ./rootfs.ver ./rootfs; then
+  if ! /usr/bin/tar -c --xattrs --zstd --uid 0 --gid 0 --uname root --gname root --exclude ./oci -f "$tmp_archive" -C "$cache" ./rootfs.ver ./rootfs; then
     rm -f "$tmp_archive"
     stop "creating the guest archive failed"
   fi

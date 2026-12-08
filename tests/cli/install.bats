@@ -317,6 +317,26 @@ make_tree_with_guest() {
   [[ "$output" == *"HARD-STOP"* ]] || false
 }
 
+@test "guest: a git checkout with the committed lock but no built archive installs without a guest" {
+  [ -x "$REPO_ROOT/vendor/bin/anylinuxfs" ] || skip "vendor/bin not built"
+  make_tree_with_guest
+  rm "$TREE/vendor/guest/guest.tar.zst"
+  mkdir "$TREE/.git"
+  run "$TREE/install.sh"
+  [ "$status" -eq 0 ]
+  [ ! -e "$NTFSMAC_PREFIX/libexec/ntfsmac/guest" ]
+  [[ "$output" == *"build/build-guest.sh"* ]] || false
+}
+
+@test "guest: a release tree with the lock but no archive is still a HARD-STOP" {
+  [ -x "$REPO_ROOT/vendor/bin/anylinuxfs" ] || skip "vendor/bin not built"
+  make_tree_with_guest
+  rm "$TREE/vendor/guest/guest.tar.zst"
+  run "$TREE/install.sh"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"HARD-STOP"* ]] || false
+}
+
 @test "guest: an archive that doesn't match its lock is a HARD-STOP" {
   [ -x "$REPO_ROOT/vendor/bin/anylinuxfs" ] || skip "vendor/bin not built"
   make_tree_with_guest

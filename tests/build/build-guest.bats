@@ -117,3 +117,62 @@ build() {
   grep -qF 'NTFSMAC_SKIP_RUNTIME_INIT=1' "$SCRIPT"
   grep -qE 'NTFSMAC_PROFILE_DIR=.*anylinuxfs.* init' "$SCRIPT"
 }
+
+@test "build-guest: logs, caches and tmp are emptied, and every entry gets one fixed time and root owner" {
+  mkdir -p "$CACHE/rootfs/var/log" "$CACHE/rootfs/var/cache/apk" "$CACHE/rootfs/tmp"
+  printf 'Running apk at 2026-12-08 11:04:36\n' > "$CACHE/rootfs/var/log/apk.log"
+  : > "$CACHE/rootfs/var/cache/apk/APKINDEX.tar.gz"
+  : > "$CACHE/rootfs/tmp/scratch"
+  build
+  [ "$status" -eq 0 ]
+  local listing
+  listing="$(tar -tf "$OUT/guest.tar.zst")"
+  grep -qx './rootfs/var/log/' <<<"$listing"
+  ! grep -q '^\./rootfs/var/log/.' <<<"$listing" || false
+  ! grep -q '^\./rootfs/var/cache/apk/.' <<<"$listing" || false
+  ! grep -q '^\./rootfs/tmp/.' <<<"$listing" || false
+  # Header owner is root, never this Mac's user (unpacking runs as the user, so it is never applied).
+  ! tar -tvf "$OUT/guest.tar.zst" | grep -qF " $(id -un) " || false
+  [ "$(tar -tvf "$OUT/guest.tar.zst" | awk '{print $3, $4}' | sort -u)" = "root root" ]
+  mkdir "$WORK/x"
+  tar -x --xattrs -f "$OUT/guest.tar.zst" -C "$WORK/x"
+  [ "$(find "$WORK/x" -mindepth 1 -exec stat -f %m {} + | sort -u)" = "946684800" ]
+}
+
+@test "build-guest: two builds of the same guest produce the same archive" {
+  build
+  [ "$status" -eq 0 ]
+  local first
+  first="$(shasum -a 256 "$OUT/guest.tar.zst" | cut -d' ' -f1)"
+  touch "$CACHE/rootfs/etc/fstab"
+  build
+  [ "$status" -eq 0 ]
+  [ "$(shasum -a 256 "$OUT/guest.tar.zst" | cut -d' ' -f1)" = "$first" ]
+}
+
+@test "build-guest: a guest holding this Mac's home path is a HARD-STOP" {
+  printf 'cache=%s/Library\n' "$HOME" > "$CACHE/rootfs/etc/leak.conf"
+  build
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"HARD-STOP"* ]] || false
+  [[ "$output" == *"/etc/leak.conf"* ]] || false
+  [ ! -e "$OUT/guest.tar.zst" ]
+  [ ! -e "$WORK/guest.lock" ]
+}
+
+@test "build-guest: a guest holding this Mac's user name is a HARD-STOP" {
+  printf 'owner=%s\n' "$(id -un)" > "$CACHE/rootfs/etc/leak.conf"
+  build
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"HARD-STOP"* ]] || false
+  [ ! -e "$OUT/guest.tar.zst" ]
+}
+
+@test "build-guest: a guest holding a URL with a password is a HARD-STOP" {
+  printf 'export https_proxy=http://alice:s3cret@proxy.example:3128\n' > "$CACHE/rootfs/etc/profile.local"
+  build
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"HARD-STOP"* ]] || false
+  [[ "$output" != *"s3cret"* ]] || false
+  [ ! -e "$OUT/guest.tar.zst" ]
+}

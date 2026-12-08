@@ -144,7 +144,12 @@ install_binaries() {
 install_guest() {
   local archive="$REPO_ROOT/vendor/guest/guest.tar.zst" lock="$REPO_ROOT/build/guest.lock" dest want sum
   dest="$PREFIX/libexec/ntfsmac/guest"
-  if [[ ! -e "$archive" && ! -e "$lock" ]]; then
+  # A git checkout has the committed build/guest.lock but no archive (it's git-ignored) until
+  # build/build-guest.sh runs. Release trees have no .git, so the half-guest HARD-STOP below holds.
+  if [[ ! -e "$archive" && ( ! -e "$lock" || -d "$REPO_ROOT/.git" ) ]]; then
+    if [[ -e "$lock" ]]; then
+      echo "install.sh: no built guest in this checkout (run build/build-guest.sh to bundle one); the first mount downloads it" >&2
+    fi
     rm -rf "$dest"
     echo none
     return 0
