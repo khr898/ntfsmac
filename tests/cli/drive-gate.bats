@@ -104,3 +104,22 @@ load_functions() {
   [[ "$output" == *"more than one ntfsmac"* ]] || false
   [[ "$output" == *"NTFSMAC_GATE_NTFSMAC_BIN"* ]] || false
 }
+
+@test "drive-gate: waits for the re-plugged device node before remounting, up to a limit" {
+  load_functions
+  GATE_DISK=disk4s2
+  GATE_DEV_ROOT="$WORK/dev"
+  mkdir -p "$GATE_DEV_ROOT"
+  run gate_wait_for_device 2
+  [ "$status" -ne 0 ]
+  touch "$GATE_DEV_ROOT/disk4s2"
+  run gate_wait_for_device 2
+  [ "$status" -eq 0 ]
+}
+
+@test "drive-gate: a prompt discards keys typed earlier and waits for a fresh Enter" {
+  load_functions
+  # Two stale Enters are already waiting; after the drain nothing is left, so the prompt's read hits EOF.
+  run bash -c 'source "$1"; gate_prompt "PLUG" 2>/dev/null; echo "rc=$?"' _ "$SCRIPT" <<< $'\n\n'
+  [[ "$output" == *"rc=1"* ]] || false
+}

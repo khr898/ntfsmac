@@ -156,6 +156,25 @@ gate_ro() {
   fi
 }
 
+# Wait up to $1 seconds for /dev/$GATE_DISK to come back after a re-plug; macOS can take a few
+# seconds to re-probe the partitions after the user presses Enter.
+# Print a >>> prompt and wait for Enter, first discarding anything typed while the previous step
+# ran, so a stray Enter can't skip the unplug or re-plug.
+gate_prompt() {
+  while read -r -t 0.1 _; do :; done
+  printf '\n>>> %s ' "$1" >&2
+  read -r _
+}
+
+gate_wait_for_device() {
+  local limit="$1" i
+  for ((i = 0; i <= limit; i++)); do
+    [[ -e "${GATE_DEV_ROOT:-/dev}/$GATE_DISK" ]] && return 0
+    (( i < limit )) && sleep 1
+  done
+  return 1
+}
+
 gate_unplug() {
   local mp work writer i cleared=0
   gate_mount || { gate_result FAIL "$GATE_DRIVER mount"; return; }
@@ -166,8 +185,7 @@ gate_unplug() {
   /bin/dd if=/dev/zero of="$work/big.bin" bs=1m count=4096 2>/dev/null &
   writer=$!
   sleep 3
-  printf '\n>>> A 4 GiB write is running. UNPLUG the drive now, then press Enter. ' >&2
-  read -r _
+  gate_prompt "A 4 GiB write is running. UNPLUG the drive now, then press Enter."
   wait "$writer" 2>/dev/null
   gate_result PASS "the Mac kept running through the unplug (no panic)"
   for ((i = 0; i < 60; i++)); do
@@ -179,8 +197,8 @@ gate_unplug() {
   else
     gate_result FAIL "the NFS mount was still listed 60s after the unplug"
   fi
-  printf '\n>>> PLUG the drive back in, wait for it to appear, then press Enter. ' >&2
-  read -r _
+  gate_prompt "PLUG the drive back in, wait for it to appear, then press Enter."
+  gate_wait_for_device 60 || { gate_result FAIL "$GATE_DISK did not reappear within 60s of the re-plug"; return; }
   "$GATE_NTFSMAC" unmount "$GATE_DISK" >/dev/null 2>&1 || true
   gate_mount || { gate_result FAIL "$GATE_DRIVER remount after re-plug"; return; }
   mp="$(perf_find_mountpoint "$GATE_DISK")" || { gate_result FAIL "$GATE_DRIVER remount: no NFS mount"; return; }
