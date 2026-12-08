@@ -276,3 +276,51 @@ STUB
   [ "$status" -eq 0 ]
   [ -d "$real_home/.anylinuxfs/alpine-9.9.9-000000000000-000000000000" ]
 }
+
+# --- T16c: the bundled guest ------------------------------------------------------------------
+
+# A throwaway copy of the source tree with a fixture guest, so the real vendor/ is never touched.
+make_tree_with_guest() {
+  TREE="$PREFIX_DIR/tree"
+  mkdir -p "$TREE/vendor/guest" "$TREE/build/lib"
+  cp "$REPO_ROOT/install.sh" "$TREE/"
+  cp -R "$REPO_ROOT/cli" "$REPO_ROOT/gui" "$TREE/" 2>/dev/null || true
+  cp -R "$REPO_ROOT/vendor/bin" "$REPO_ROOT/vendor/kernel" "$TREE/vendor/"
+  cp "$REPO_ROOT/build/sources.lock" "$TREE/build/"
+  cp "$REPO_ROOT/build/lib/lock.sh" "$TREE/build/lib/"
+  printf 'guest' > "$TREE/vendor/guest/guest.tar.zst"
+  printf 'GUEST_ARCHIVE=guest.tar.zst\nGUEST_ARCHIVE_SHA256=%s\nGUEST_RUNTIME_VERSION=x\n' \
+    "$(shasum -a 256 "$TREE/vendor/guest/guest.tar.zst" | cut -d' ' -f1)" > "$TREE/build/guest.lock"
+  printf 'source' > "$TREE/vendor/guest/ntfsmac-guest-source.tar"
+}
+
+@test "guest: a tree that ships the guest installs it next to lib/ and skips the network first boot" {
+  [ -x "$REPO_ROOT/vendor/bin/anylinuxfs" ] || skip "vendor/bin not built"
+  make_tree_with_guest
+  unset NTFSMAC_SKIP_RUNTIME_INIT
+  run "$TREE/install.sh"
+  [ "$status" -eq 0 ]
+  [ -f "$NTFSMAC_PREFIX/libexec/ntfsmac/guest/guest.tar.zst" ]
+  [ -f "$NTFSMAC_PREFIX/libexec/ntfsmac/guest/guest.lock" ]
+  [ ! -e "$NTFSMAC_PREFIX/libexec/ntfsmac/guest/ntfsmac-guest-source.tar" ]
+  [[ "$output" != *"installing Alpine runtime"* ]] || false
+  [[ "$output" == *"bundled guest"* ]] || false
+}
+
+@test "guest: an archive without its lock (or the reverse) is a HARD-STOP" {
+  [ -x "$REPO_ROOT/vendor/bin/anylinuxfs" ] || skip "vendor/bin not built"
+  make_tree_with_guest
+  rm "$TREE/build/guest.lock"
+  run "$TREE/install.sh"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"HARD-STOP"* ]] || false
+}
+
+@test "guest: an archive that doesn't match its lock is a HARD-STOP" {
+  [ -x "$REPO_ROOT/vendor/bin/anylinuxfs" ] || skip "vendor/bin not built"
+  make_tree_with_guest
+  printf 'tampered' > "$TREE/vendor/guest/guest.tar.zst"
+  run "$TREE/install.sh"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"sha256"* ]] || false
+}

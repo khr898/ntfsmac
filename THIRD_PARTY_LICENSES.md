@@ -21,6 +21,17 @@ all of these live in [`build/sources.lock`](build/sources.lock).
 | [vmnet-helper](https://github.com/nirs/vmnet-helper) | Apache-2.0 | `github.com/nirs/vmnet-helper` (releases) | Apple-signed prebuilt binary, downloaded by `build/fetch-prebuilt.sh` into `vendor/bin/vmnet-helper`, run as a separate host-side helper process to bring up the host-only vmnet bridge. |
 | Alpine Linux rootfs base | Mixed (per-package; no single blanket license) | Docker Hub `library/alpine`; exact tag + arm64 digest in `build/sources.lock` | `build/init-rootfs.sh` verifies the approved manifest; scratch-build patches embed the immutable digest-only pull reference in the runtime, and packaging rejects floating references. Only the trimmed package set in `build/alpine-packages.trimmed.txt` is included — see `build/AUDIT.md` for what was cut and why. Each Alpine package carries its own upstream license; consult the [Alpine package license index](https://pkgs.alpinelinux.org/packages) for a given package's specific license if needed.
 
+## Bundled guest (Alpine packages)
+
+Release packages ship a prebuilt guest root filesystem (`libexec/ntfsmac/guest/guest.tar.zst`,
+pinned by `build/guest.lock`) so the first mount needs no network. It is built by
+`build/build-guest.sh` from the pinned Alpine base and the trimmed package set above; the exact
+package versions are listed in `build/guest-manifest.txt`. Several of those packages (among them
+`ntfs-3g`, `nfs-utils` and `busybox`) are GPL-licensed. Their complete corresponding source —
+the Alpine `aports` recipes and the upstream source archives, collected by
+`build/guest-source.sh` — is attached to every GitHub release as `ntfsmac-guest-source.tar`,
+and `SOURCES.txt` inside it records the `aports` commit it came from.
+
 ## Why aggregation, not linking
 
 - `anylinuxfs` and `vmnet-helper` are separate executables invoked by

@@ -45,7 +45,8 @@ jobs:
       - name: Package CLI tarball
         run: |
           mkdir -p dist
-          tar -czf dist/ntfsmac-cli.tar.gz install.sh vendor cli gui/Info.plist build/sources.lock build/lib/lock.sh
+          ./build/lib/guest-artifact.sh
+          tar -czf dist/ntfsmac-cli.tar.gz --exclude 'vendor/guest/ntfsmac-guest-source*' install.sh vendor cli gui/Info.plist build/sources.lock build/lib/lock.sh build/guest.lock
 
       - name: Upload dmg
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -144,6 +144,21 @@ main() {
     echo "package-app: HARD-STOP — failed to stage build/lib/lock.sh" >&2
     exit 1
   fi
+  # T16c: every app bundle ships the guest the first mount unpacks offline; never a network fallback.
+  local guest_archive="${NTFSMAC_GUEST_ARCHIVE:-$REPO_ROOT/vendor/guest/guest.tar.zst}"
+  local guest_lock="${NTFSMAC_GUEST_LOCK:-$REPO_ROOT/build/guest.lock}"
+  if ! "$REPO_ROOT/build/lib/guest-artifact.sh" "$guest_archive" "$guest_lock"; then
+    echo "package-app: HARD-STOP — bundled guest check failed" >&2
+    rm -rf "$cli_stage"
+    exit 1
+  fi
+  mkdir -p "$cli_stage/vendor/guest"
+  if ! cp "$guest_archive" "$cli_stage/vendor/guest/guest.tar.zst" ||
+    ! cp "$guest_lock" "$cli_stage/build/guest.lock"; then
+    echo "package-app: HARD-STOP — failed to stage the bundled guest" >&2
+    rm -rf "$cli_stage"
+    exit 1
+  fi
   if [[ -d "$REPO_ROOT/vendor/kernel" ]]; then
     cp "$REPO_ROOT"/vendor/kernel/* "$cli_stage/vendor/kernel/" 2>/dev/null || true
     # Never ship the unused 4K-page kernel a pre-trim fetch may have left in vendor/kernel.

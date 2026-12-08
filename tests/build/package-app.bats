@@ -28,6 +28,17 @@ setup() {
   export NTFSMAC_APP_OUT_DIR="$OUT_DIR"
   export NTFSMAC_SKIP_SWIFT_BUILD=1
   APP="$OUT_DIR/ntfsmac.app"
+
+  # T16c: a stand-in bundled guest pinned to this checkout's runtime version.
+  (
+    source "$REPO_ROOT/build/lib/lock.sh"
+    source "$REPO_ROOT/cli/lib/runtime-alpine.sh"
+    runtime_alpine_load
+    printf 'guest' > "$OUT_DIR/guest.tar.zst"
+    printf 'GUEST_ARCHIVE_SHA256=%s\nGUEST_RUNTIME_VERSION=%s\n' \
+      "$(shasum -a 256 "$OUT_DIR/guest.tar.zst" | cut -d' ' -f1)" "$ALPINE_RUNTIME_VERSION" > "$OUT_DIR/guest.lock"
+  )
+  export NTFSMAC_GUEST_ARCHIVE="$OUT_DIR/guest.tar.zst" NTFSMAC_GUEST_LOCK="$OUT_DIR/guest.lock"
 }
 
 teardown() {
@@ -120,4 +131,15 @@ teardown() {
   run "$SCRIPT"
   [ "$status" -ne 0 ]
   [[ "$output" == *"HARD-STOP"* ]]
+}
+
+@test "ships the bundled guest in cli-src and hard-stops without one" {
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  cmp "$NTFSMAC_GUEST_ARCHIVE" "$APP/Contents/Resources/cli-src/vendor/guest/guest.tar.zst"
+  cmp "$NTFSMAC_GUEST_LOCK" "$APP/Contents/Resources/cli-src/build/guest.lock"
+  rm -rf "$APP"
+  NTFSMAC_GUEST_ARCHIVE="$OUT_DIR/missing.tar.zst" run "$SCRIPT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"bundled guest"* ]]
 }

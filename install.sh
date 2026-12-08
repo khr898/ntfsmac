@@ -136,6 +136,35 @@ install_binaries() {
   fi
 }
 
+# install_guest — the guest every release ships (T16c): vendor/guest/guest.tar.zst plus its
+# build/guest.lock (sha256 + runtime version), installed to libexec/ntfsmac/guest/ where
+# runtime-alpine.sh unpacks it offline on the first mount. Prints "bundled" or "none". A source
+# checkout without a built guest installs none (anylinuxfs's network first boot stays available);
+# half a guest, or an archive that doesn't match its lock, is a HARD-STOP.
+install_guest() {
+  local archive="$REPO_ROOT/vendor/guest/guest.tar.zst" lock="$REPO_ROOT/build/guest.lock" dest want sum
+  dest="$PREFIX/libexec/ntfsmac/guest"
+  if [[ ! -e "$archive" && ! -e "$lock" ]]; then
+    rm -rf "$dest"
+    echo none
+    return 0
+  fi
+  if [[ ! -f "$archive" || ! -f "$lock" ]]; then
+    echo "install.sh: HARD-STOP — the guest archive and build/guest.lock must ship together" >&2
+    return 1
+  fi
+  want="$(awk -F= '$1 == "GUEST_ARCHIVE_SHA256" { print $2; exit }' "$lock")"
+  sum="$(shasum -a 256 "$archive" | cut -d' ' -f1)"
+  if [[ ! "$want" =~ ^[0-9a-f]{64}$ || "$sum" != "$want" ]]; then
+    echo "install.sh: HARD-STOP — the guest archive does not match the sha256 in build/guest.lock" >&2
+    return 1
+  fi
+  mkdir -p "$dest" || return 1
+  install -m 644 "$archive" "$dest/guest.tar.zst" || return 1
+  install -m 644 "$lock" "$dest/guest.lock" || return 1
+  echo bundled
+}
+
 install_cli() {
   mkdir -p "$PREFIX/libexec/ntfsmac/commands" "$PREFIX/libexec/ntfsmac/lib" "$PREFIX/libexec/ntfsmac/pf"
   cp "$REPO_ROOT"/cli/commands/*.sh "$PREFIX/libexec/ntfsmac/commands/" || return 1
@@ -487,6 +516,9 @@ main() {
 
   refuse_non_arm64 || exit 1
   refuse_insecure_prefix || exit 1
+  # The guest is checked first so a bad one stops the install before anything else is written.
+  local guest
+  guest="$(install_guest)" || exit 1
   install_binaries || exit 1
   install_cli || exit 1
 
@@ -509,7 +541,11 @@ main() {
   fi
 
   wipe_anylinuxfs_store "$target_home"
-  setup_alpine_environment "$target_user" "$target_home" "$cli_proxy"
+  if [[ "$guest" == bundled ]]; then
+    echo "install.sh: bundled guest installed — the first mount sets it up offline"
+  else
+    setup_alpine_environment "$target_user" "$target_home" "$cli_proxy"
+  fi
 
   echo "install.sh: installed to $PREFIX (NTFSMAC_REPO=$NTFSMAC_REPO)"
 }
