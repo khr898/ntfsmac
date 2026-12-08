@@ -65,8 +65,17 @@ sudo tests/live/throughput-matrix.sh --disk disk4s2 --disposable
 sudo tests/live/throughput-matrix.sh --disk disk4s2 --disposable --knobs K1,K6 --runs 3
 ```
 
-K10 (guest nfsd threads) has no variant: the guest's docker-nfs-server `entrypoint.sh` starts one
-nfsd thread per guest CPU, so it moves with K1.
+Every variant runs the single-stream workloads and the `--parallel 4` workloads (change with
+`--parallel N`). K1 ladders vCPUs 1, 2, 4, 6, 8 and drops counts above the host's performance cores
+(`hw.perflevel0.physicalcpu`). K10 ladders guest nfsd threads 1, 2, 4, 8, 16 through
+`NTFSMAC_NFSD_THREADS` at a fixed vCPU count (`--k10-vcpus N`, default: your current setting); it
+needs the T18b anylinuxfs patch, which forwards that variable to the guest. Pick values with
+`matrix_ladder_pick` (rule in `next_ver/tasks/T18b-nfsd-threads-vcpus.md`).
+
+```bash
+sudo tests/live/throughput-matrix.sh --disk disk4s2 --disposable --knobs K1 --runs 3
+sudo tests/live/throughput-matrix.sh --disk disk4s2 --disposable --knobs K10 --k10-vcpus 2 --runs 3
+```
 
 ### K6 (async) unplug safety gate
 
