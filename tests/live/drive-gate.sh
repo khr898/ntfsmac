@@ -8,8 +8,9 @@
 #           mount again (cold cache), check its sha256, remove it, unmount        (default)
 #   ro      mount, check the transport, list the volume, read a few existing files, unmount
 #   unplug  mount, start a large write, ask you to unplug mid-write; then check the Mac kept
-#           running and the mount cleared; ask you to plug it back in, remount, remove the partial
-#           file, unmount
+#           running, I/O on the stale mount returns, and `ntfsmac unmount` clears it; ask you to
+#           plug it back in, find it again (even if renumbered), remount, remove the partial file,
+#           unmount
 #
 # Data rule: the gate writes only inside <mount point>/.ntfsmac-gate-<uuid>/ and removes only that
 # folder (gate_remove_work_dir refuses any other path). Existing files are listed and read, never
@@ -57,8 +58,27 @@ gate_mount() {
   "$GATE_NTFSMAC" "${args[@]}" >/dev/null
 }
 
+# A fresh volume is often briefly busy (Finder or Spotlight opening it), so retry a few times.
 gate_unmount() {
-  "$GATE_NTFSMAC" unmount "$GATE_DISK" >/dev/null
+  local try
+  for try in 1 2 3; do
+    "$GATE_NTFSMAC" unmount "$GATE_DISK" >/dev/null && return 0
+    (( try < 3 )) && sleep "${GATE_RETRY_DELAY:-5}"
+  done
+  return 1
+}
+
+# True if a directory listing of $1 finishes (with or without an error) within $2 seconds.
+gate_io_returns() {
+  local dir="$1" limit="$2" pid i
+  "${GATE_LS:-/bin/ls}" -A "$dir" >/dev/null 2>&1 &
+  pid=$!
+  for ((i = 0; i < limit; i++)); do
+    kill -0 "$pid" 2>/dev/null || { wait "$pid" 2>/dev/null; return 0; }
+    sleep 1
+  done
+  kill "$pid" 2>/dev/null
+  return 1
 }
 
 gate_mounted() {
@@ -190,7 +210,7 @@ gate_wait_for_volume() {
 }
 
 gate_unplug() {
-  local mp work writer i uuid cleared=0
+  local mp work writer uuid
   gate_mount || { gate_result FAIL "$GATE_DRIVER mount"; return; }
   mp="$(perf_find_mountpoint "$GATE_DISK")" || { gate_result FAIL "$GATE_DRIVER mount reported success but no NFS mount"; return; }
   gate_transport
@@ -204,21 +224,22 @@ gate_unplug() {
   gate_prompt "A 4 GiB write is running. UNPLUG the drive now, then press Enter."
   wait "$writer" 2>/dev/null
   gate_result PASS "the Mac kept running through the unplug (no panic)"
-  # With deadtimeout=45 and timeo=10s x retrans=3 the stalled writer alone can take ~90s to give up,
-  # so allow 180s before calling the soft mount stuck.
-  for ((i = 0; i < 180; i++)); do
-    if ! gate_mounted; then cleared=1; break; fi
-    sleep 1
-  done
-  if (( cleared )); then
-    gate_result PASS "the NFS mount cleared within ${i}s of the unplug"
+  # The CLI has no disk-disappeared watcher (the GUI does): the VM's nfsd keeps answering with
+  # I/O errors, so the stale mount stays listed until it is unmounted. What must hold is that I/O
+  # on it fails instead of hanging, and that `ntfsmac unmount` clears it.
+  if gate_io_returns "$mp" 90; then
+    gate_result PASS "I/O on the stale mount returns instead of hanging"
   else
-    gate_result FAIL "the NFS mount was still listed 180s after the unplug"
+    gate_result FAIL "I/O on the stale mount still blocked after 90s"
+  fi
+  if "$GATE_NTFSMAC" unmount "$mp" >/dev/null 2>&1 && ! gate_mounted; then
+    gate_result PASS "ntfsmac unmount clears the stale mount"
+  else
+    gate_result FAIL "ntfsmac unmount of the stale mount"
   fi
   gate_prompt "PLUG the drive back in, wait for it to appear, then press Enter."
   gate_wait_for_volume "$uuid" 60 || { gate_result FAIL "the volume did not reappear within 60s of the re-plug"; return; }
   printf 'drive-gate: re-plugged volume is %s\n' "$GATE_DISK"
-  "$GATE_NTFSMAC" unmount "$GATE_DISK" >/dev/null 2>&1 || true
   gate_mount || { gate_result FAIL "$GATE_DRIVER remount after re-plug"; return; }
   mp="$(perf_find_mountpoint "$GATE_DISK")" || { gate_result FAIL "$GATE_DRIVER remount: no NFS mount"; return; }
   gate_result PASS "$GATE_DRIVER remounts after re-plug"

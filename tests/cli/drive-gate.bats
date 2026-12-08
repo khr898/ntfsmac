@@ -141,3 +141,23 @@ load_functions() {
   [[ "$output" == *"rc=1"* ]] || false
   [[ "$output" != *"invalid"* ]] || false
 }
+
+@test "drive-gate: the final unmount retries a briefly busy volume" {
+  load_functions
+  printf '#!/bin/sh\nn=$(cat "%s/count" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "%s/count"; [ $n -ge 2 ]\n' "$WORK" "$WORK" > "$WORK/ntfsmac"
+  chmod +x "$WORK/ntfsmac"
+  GATE_NTFSMAC="$WORK/ntfsmac" GATE_DISK=disk4s2 GATE_RETRY_DELAY=0
+  gate_unmount
+  [ "$(cat "$WORK/count")" = 2 ]
+}
+
+@test "drive-gate: the stale-mount probe passes when a listing returns and fails when it blocks" {
+  load_functions
+  mkdir -p "$WORK/vol"
+  run gate_io_returns "$WORK/vol" 2
+  [ "$status" -eq 0 ]
+  printf '#!/bin/sh\nsleep 30\n' > "$WORK/hang"
+  chmod +x "$WORK/hang"
+  GATE_LS="$WORK/hang" run gate_io_returns "$WORK/vol" 1
+  [ "$status" -ne 0 ]
+}
