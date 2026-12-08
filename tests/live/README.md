@@ -10,6 +10,7 @@ serial numbers, IP addresses, interface names or usernames.
 | `verify-security-transaction.sh` | the PF/route security transaction for an active mount |
 | `perf-measure.sh` | memory, CPU, process starts, mount latency and throughput for one mount |
 | `throughput-matrix.sh` | one-knob-at-a-time transfer-speed matrix (bench only) |
+| `drive-gate.sh` | T16 drive gate for one drive: mount, transport, list, write/cold read-back, unplug (writes only its own `.ntfsmac-gate-<uuid>/`) |
 | `verify-trim.sh` | a first-booted guest rootfs is pruned, complete and links cleanly (read-only) |
 
 ## perf-measure

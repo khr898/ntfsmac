@@ -1,0 +1,235 @@
+#!/bin/bash
+# tests/live/drive-gate.sh — the T16 drive gate for one drive, run by the maintainer as their own
+# user. ntfsmac asks for the password at each mount/unmount (sudo -k by design).
+#
+#   tests/live/drive-gate.sh --disk diskXsY [--fs-driver ntfs-3g|ntfs3] [--mode rw|ro|unplug]
+#
+#   rw      mount, check the vmnet/soft transport, list the volume, write a 64 MiB file, unmount,
+#           mount again (cold cache), check its sha256, remove it, unmount        (default)
+#   ro      mount, check the transport, list the volume, read a few existing files, unmount
+#   unplug  mount, start a large write, ask you to unplug mid-write; then check the Mac kept
+#           running and the mount cleared; ask you to plug it back in, remount, remove the partial
+#           file, unmount
+#
+# Data rule: the gate writes only inside <mount point>/.ntfsmac-gate-<uuid>/ and removes only that
+# folder (gate_remove_work_dir refuses any other path). Existing files are listed and read, never
+# changed. Output: fixed result tokens and counts only — no volume label, mount path or file names.
+set -uo pipefail
+
+GATE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
+# shellcheck source=perf-measure.sh
+source "$GATE_DIR/perf-measure.sh"
+set +e
+GATE_FAILURES=0
+GATE_UUID_RE='[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}'
+
+gate_die() {
+  printf 'drive-gate: %s\n' "$1" >&2
+  exit "${2:-2}"
+}
+
+gate_result() {
+  printf '%-5s %s\n' "$1" "$2"
+  [[ "$1" == "FAIL" ]] && GATE_FAILURES=$((GATE_FAILURES + 1))
+  return 0
+}
+
+# gate_work_dir_ok <mount point> <dir> — true only for <mount point>/.ntfsmac-gate-<UUID>.
+gate_work_dir_ok() {
+  local mp="$1" dir="$2" name
+  [[ -n "$mp" && -n "$dir" && "$dir" == "$mp/"* ]] || return 1
+  name="${dir#"$mp/"}"
+  [[ "$name" =~ ^\.ntfsmac-gate-${GATE_UUID_RE}$ ]]
+}
+
+# gate_remove_work_dir <mount point> <dir> — removes the gate's own folder and nothing else.
+gate_remove_work_dir() {
+  gate_work_dir_ok "$1" "$2" || { echo "drive-gate: refusing to remove a path that is not the gate folder" >&2; return 1; }
+  [[ -L "$2" ]] && { echo "drive-gate: refusing to remove a symlink" >&2; return 1; }
+  rm -rf -- "$2"
+}
+
+gate_mount() {
+  local -a args=(mount)
+  [[ "$GATE_DRIVER" == "ntfs3" ]] && args+=(--fs-driver ntfs3)
+  [[ "${GATE_MODE:-}" == "ro" ]] && args+=(--read-only)
+  args+=("$GATE_DISK")
+  "$GATE_NTFSMAC" "${args[@]}" >/dev/null
+}
+
+gate_unmount() {
+  "$GATE_NTFSMAC" unmount "$GATE_DISK" >/dev/null
+}
+
+gate_mounted() {
+  perf_find_mountpoint "$GATE_DISK" >/dev/null
+}
+
+gate_sha() {
+  /usr/bin/shasum -a 256 "$1" 2>/dev/null | awk '{ print $1 }'
+}
+
+gate_transport() {
+  if bash "$GATE_DIR/verify-nfs-transport.sh" >/dev/null 2>&1; then
+    gate_result PASS "$GATE_DRIVER mount is vmnet-routed, private and soft"
+  else
+    gate_result FAIL "$GATE_DRIVER transport check (run tests/live/verify-nfs-transport.sh for detail)"
+  fi
+}
+
+gate_list() {
+  local mp="$1" n
+  n="$(/bin/ls -A "$mp" 2>/dev/null | wc -l | tr -d ' ')"
+  if [[ "$n" =~ ^[0-9]+$ ]] && (( n > 0 )); then
+    gate_result PASS "$GATE_DRIVER lists the volume ($n top-level entries)"
+  else
+    gate_result FAIL "$GATE_DRIVER could not list the volume"
+  fi
+}
+
+# gate_read_existing <mount point> — reads up to 5 existing regular files (first 8 MiB each) without
+# opening them for writing.
+gate_read_existing() {
+  local mp="$1" f read=0 failed=0
+  while IFS= read -r -d '' f; do
+    (( read + failed < 5 )) || break
+    if /bin/dd if="$f" of=/dev/null bs=1m count=8 2>/dev/null; then read=$((read + 1)); else failed=$((failed + 1)); fi
+  done < <(/usr/bin/find "$mp" -maxdepth 3 -type f ! -path "*/.ntfsmac-gate-*" -print0 2>/dev/null)
+  if (( read > 0 && failed == 0 )); then
+    gate_result PASS "$GATE_DRIVER reads existing files ($read checked)"
+  else
+    gate_result FAIL "$GATE_DRIVER existing-file read ($read ok, $failed failed)"
+  fi
+}
+
+gate_rw() {
+  local mp work src sum_before sum_after
+  gate_mount || { gate_result FAIL "$GATE_DRIVER mount"; return; }
+  mp="$(perf_find_mountpoint "$GATE_DISK")" || { gate_result FAIL "$GATE_DRIVER mount reported success but no NFS mount"; return; }
+  gate_result PASS "$GATE_DRIVER mount"
+  gate_transport
+  gate_list "$mp"
+  work="$mp/.ntfsmac-gate-$(/usr/bin/uuidgen)"
+  src="$(mktemp "${TMPDIR:-/tmp}/ntfsmac-gate-src.XXXXXX")"
+  /bin/dd if=/dev/urandom of="$src" bs=1m count=64 2>/dev/null
+  sum_before="$(gate_sha "$src")"
+  if mkdir "$work" && cp "$src" "$work/test.bin" && /bin/sync; then
+    gate_result PASS "$GATE_DRIVER writes 64 MiB into the gate folder"
+  else
+    gate_result FAIL "$GATE_DRIVER write"
+  fi
+  rm -f "$src"
+  gate_unmount || gate_result FAIL "$GATE_DRIVER unmount"
+  gate_mount || { gate_result FAIL "$GATE_DRIVER remount"; return; }
+  mp="$(perf_find_mountpoint "$GATE_DISK")" || { gate_result FAIL "$GATE_DRIVER remount: no NFS mount"; return; }
+  work="$mp/${work##*/}"
+  sum_after="$(gate_sha "$work/test.bin")"
+  if [[ -n "$sum_before" && "$sum_before" == "$sum_after" ]]; then
+    gate_result PASS "$GATE_DRIVER cold read-back hash matches after remount"
+  else
+    gate_result FAIL "$GATE_DRIVER read-back hash"
+  fi
+  if gate_remove_work_dir "$mp" "$work" && [[ ! -e "$work" ]]; then
+    gate_result PASS "$GATE_DRIVER removed only the gate folder"
+  else
+    gate_result FAIL "$GATE_DRIVER gate folder cleanup"
+  fi
+  if gate_unmount && ! gate_mounted; then
+    gate_result PASS "$GATE_DRIVER unmount clears the mount"
+  else
+    gate_result FAIL "$GATE_DRIVER unmount"
+  fi
+}
+
+gate_ro() {
+  local mp
+  gate_mount || { gate_result FAIL "$GATE_DRIVER mount"; return; }
+  mp="$(perf_find_mountpoint "$GATE_DISK")" || { gate_result FAIL "$GATE_DRIVER mount reported success but no NFS mount"; return; }
+  gate_result PASS "$GATE_DRIVER mount"
+  gate_transport
+  gate_list "$mp"
+  gate_read_existing "$mp"
+  if gate_unmount && ! gate_mounted; then
+    gate_result PASS "$GATE_DRIVER unmount clears the mount"
+  else
+    gate_result FAIL "$GATE_DRIVER unmount"
+  fi
+}
+
+gate_unplug() {
+  local mp work writer i cleared=0
+  gate_mount || { gate_result FAIL "$GATE_DRIVER mount"; return; }
+  mp="$(perf_find_mountpoint "$GATE_DISK")" || { gate_result FAIL "$GATE_DRIVER mount reported success but no NFS mount"; return; }
+  gate_transport
+  work="$mp/.ntfsmac-gate-$(/usr/bin/uuidgen)"
+  mkdir "$work" || { gate_result FAIL "$GATE_DRIVER could not create the gate folder"; return; }
+  /bin/dd if=/dev/zero of="$work/big.bin" bs=1m count=4096 2>/dev/null &
+  writer=$!
+  sleep 3
+  printf '\n>>> A 4 GiB write is running. UNPLUG the drive now, then press Enter. ' >&2
+  read -r _
+  wait "$writer" 2>/dev/null
+  gate_result PASS "the Mac kept running through the unplug (no panic)"
+  for ((i = 0; i < 60; i++)); do
+    if ! gate_mounted; then cleared=1; break; fi
+    sleep 1
+  done
+  if (( cleared )); then
+    gate_result PASS "the NFS mount cleared within ${i}s of the unplug"
+  else
+    gate_result FAIL "the NFS mount was still listed 60s after the unplug"
+  fi
+  printf '\n>>> PLUG the drive back in, wait for it to appear, then press Enter. ' >&2
+  read -r _
+  "$GATE_NTFSMAC" unmount "$GATE_DISK" >/dev/null 2>&1 || true
+  gate_mount || { gate_result FAIL "$GATE_DRIVER remount after re-plug"; return; }
+  mp="$(perf_find_mountpoint "$GATE_DISK")" || { gate_result FAIL "$GATE_DRIVER remount: no NFS mount"; return; }
+  gate_result PASS "$GATE_DRIVER remounts after re-plug"
+  gate_list "$mp"
+  work="$mp/${work##*/}"
+  if [[ ! -e "$work" ]] || gate_remove_work_dir "$mp" "$work"; then
+    gate_result PASS "removed the partial file (gate folder only)"
+  else
+    gate_result FAIL "gate folder cleanup after re-plug"
+  fi
+  if gate_unmount && ! gate_mounted; then
+    gate_result PASS "$GATE_DRIVER unmount clears the mount"
+  else
+    gate_result FAIL "$GATE_DRIVER unmount"
+  fi
+}
+
+gate_main() {
+  GATE_DISK="" GATE_DRIVER="ntfs-3g"
+  local mode="rw"
+  while (( $# )); do
+    case "$1" in
+      --disk) GATE_DISK="${2-}"; shift 2 || gate_die "--disk needs a value" ;;
+      --fs-driver) GATE_DRIVER="${2-}"; shift 2 || gate_die "--fs-driver needs a value" ;;
+      --mode) mode="${2-}"; shift 2 || gate_die "--mode needs a value" ;;
+      -h|--help) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; return 0 ;;
+      *) gate_die "unknown argument: $1" ;;
+    esac
+  done
+  [[ "$GATE_DISK" =~ ^disk[0-9]+(s[0-9]+)?$ ]] || gate_die "invalid --disk (expected diskN or diskNsM)"
+  [[ "$GATE_DRIVER" == "ntfs-3g" || "$GATE_DRIVER" == "ntfs3" ]] || gate_die "invalid --fs-driver (ntfs-3g or ntfs3)"
+  [[ "$mode" == "rw" || "$mode" == "ro" || "$mode" == "unplug" ]] || gate_die "invalid --mode (rw, ro or unplug)"
+  [[ "${NTFSMAC_GATE_EUID:-$(id -u)}" -ne 0 ]] || gate_die "run as your user, not root (ntfsmac asks for the password itself)"
+  GATE_NTFSMAC="${NTFSMAC_GATE_NTFSMAC_BIN:-$(command -v ntfsmac || true)}"
+  [[ -x "$GATE_NTFSMAC" ]] || gate_die "ntfsmac is not installed"
+  gate_mounted && gate_die "$GATE_DISK is already mounted by ntfsmac; unmount it first"
+
+  GATE_MODE="$mode"
+  printf 'drive-gate: %s, %s, mode %s\n' "$GATE_DISK" "$GATE_DRIVER" "$mode"
+  case "$mode" in
+    rw) gate_rw ;;
+    ro) gate_ro ;;
+    unplug) gate_unplug ;;
+  esac
+  printf '\ndrive-gate: %s failure(s)\n' "$GATE_FAILURES"
+  (( GATE_FAILURES == 0 ))
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  gate_main "$@"
+fi
