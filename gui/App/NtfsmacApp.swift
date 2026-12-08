@@ -1,4 +1,5 @@
 import AppKit
+import HelperShared
 import NtfsmacGUI
 import SwiftUI
 import os.log
@@ -49,6 +50,7 @@ struct NtfsmacApp: App {
     @StateObject private var appUpdateController = AppUpdateController()
 
     init() {
+        exportAppProductDirectories(home: FileManager.default.homeDirectoryForCurrentUser)
         let appState = AppState()
         _appState = StateObject(wrappedValue: appState)
         let helperClient = HelperClient()

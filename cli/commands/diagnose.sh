@@ -82,6 +82,8 @@ resolve_bin() {
 # exactly: nfs-mount.sh/unmount.sh use NTFSMAC_ANYLINUXFS_BIN when set, else the resolver.
 # shellcheck source=../lib/resolve-vendor-bin.sh
 source "$SCRIPT_DIR/../lib/resolve-vendor-bin.sh"
+# D8: report on the install this script belongs to (the GUI's runtime tree or a CLI install).
+if [[ -z "${NTFSMAC_PREFIX:-}" && -n "$RESOLVE_VENDOR_BIN_SELF_PREFIX" ]]; then PREFIX="$RESOLVE_VENDOR_BIN_SELF_PREFIX"; fi
 # shellcheck source=../lib/vm-sizing.sh
 source "$SCRIPT_DIR/../lib/vm-sizing.sh"
 check_root_resolution() {

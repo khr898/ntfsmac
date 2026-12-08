@@ -112,12 +112,12 @@ public func computeTreeHash(at directory: URL) -> String? {
     return combined.finalize().map { String(format: "%02x", $0) }.joined()
 }
 
-/// Fixed resolution path for vendored binaries the helper shells out to. `install.sh`'s CLI
-/// path writes here directly; the GUI's first-run installer (`3-first-run-install`) stages its
-/// own bundled copies to the same prefix so the privileged helper — which runs standalone under
-/// launchd after SMJobBless, no `Bundle.main` back to the .app — always resolves one fixed path
-/// regardless of which install path produced it.
-public let installPrefix = "/usr/local/ntfsmac"
+/// The app's own runtime tree (D8): `stageCLI` installs the bundled CLI here as the `app` product,
+/// root-owned and never on PATH, so the privileged helper — which runs standalone under launchd
+/// after SMJobBless, no `Bundle.main` back to the .app — always resolves one fixed path. A CLI
+/// install (`install.sh` → `/usr/local/ntfsmac`, or the Homebrew formula) is a separate product
+/// the app never reads, stages over or removes.
+public let installPrefix = "/Library/Application Support/com.khr898.ntfsmac/runtime"
 
 /// Where `stageCLI` copies the bundled `cli-src` before hashing and running it (issue #29).
 /// Must sit under root-owned, non-group/other-writable ancestors: `/private/var` and
@@ -133,10 +133,29 @@ public let homebrewOptPrefix = "/opt/homebrew/opt/ntfsmac"
 
 public let ntfsmacCandidatePrefixes = [installPrefix]
 
-/// Privileged helper resolution: always returns `installPrefix` (`/usr/local/ntfsmac`).
+/// Privileged helper resolution: always returns `installPrefix` (the app's runtime tree).
 /// Dropping Homebrew prefixes prevents local privilege escalation via user-writable directories.
 public func resolveNtfsmacPrefix(fileManager: FileManager = .default) -> String {
     installPrefix
+}
+
+/// The app's per-user guest + settings folder (D8), the same one the staged runtime's
+/// `runtime_alpine_profile_dir` picks for the `app` product. Never `~/.anylinuxfs` or `ntfsmac-cli`.
+public func appProfileDirectory(home: URL) -> URL {
+    home.appendingPathComponent("Library/Application Support/ntfsmac-app")
+}
+
+/// The app's per-user log folder (D8), matching `runtime_alpine_log_dir` for the `app` product.
+public func appLogDirectory(home: URL) -> URL {
+    home.appendingPathComponent("Library/Logs/ntfsmac-app")
+}
+
+/// Points every anylinuxfs the GUI runs as the user (`status`, `list`) at the app's own folders
+/// (D8) through the inherited environment, so none of them falls back to `~/.anylinuxfs`.
+public func exportAppProductDirectories(home: URL) {
+    setenv("NTFSMAC_PRODUCT", "app", 1)
+    setenv("NTFSMAC_PROFILE_DIR", appProfileDirectory(home: home).path, 1)
+    setenv("NTFSMAC_LOG_DIR", appLogDirectory(home: home).path, 1)
 }
 
 public func resolveAnylinuxfsPath(fileManager: FileManager = .default) -> String {
@@ -189,7 +208,7 @@ public func insecurePathComponent(atPath path: String, requiredOwner: uid_t = 0)
 
 /// Refusal text for `RealCommandRunner`: names the offending component so a user-owned
 /// `/usr/local` (Intel-era Homebrew migration) or a `/tmp` staging path is diagnosable from the GUI.
-private func refusedExecutionMessage(for executablePath: String) -> String {
+func refusedExecutionMessage(for executablePath: String) -> String {
     let offending = insecurePathComponent(atPath: executablePath) ?? executablePath
     return "helper: refused execution of \(executablePath): \(offending) is not root-owned or is group/world-writable"
 }
@@ -271,9 +290,9 @@ public struct CommandResult: Codable, Sendable {
     /// global/shared anchor, so one mount cannot invalidate another mount's protection.
     func teardown(sessionID: String?, authorization: Data, reply: @escaping (Data?, String?) -> Void)
 
-    /// Removes `installPrefix` (CLI + vendored dependencies, same tree `cli/commands/
-    /// uninstall.sh` targets) plus the real invoking user's `~/.anylinuxfs` (rootfs cache +
-    /// config.toml) and `~/Library/Logs/anylinuxfs*.log` — never the helper itself (see
+    /// Removes `installPrefix` (the app's runtime tree) plus the real invoking user's
+    /// `~/Library/Application Support/ntfsmac-app` (guest + settings) and
+    /// `~/Library/Logs/ntfsmac-app` — never a CLI install, and never the helper itself (see
     /// `uninstallHelper`). Rejects while any NFS mount is active, same safety check
     /// `uninstall.sh` makes.
     func removeDependencies(authorization: Data, reply: @escaping (Data?, String?) -> Void)
@@ -287,8 +306,8 @@ public struct CommandResult: Codable, Sendable {
 
     /// Runs the bundled `install.sh` (staged read-only inside the calling app's own
     /// `Contents/Resources/cli-src/`, `build/package-app.sh`) as this already-root helper
-    /// process, with `--no-path-link` so a GUI-only install never puts `ntfsmac` on the user's
-    /// Terminal PATH. `installScriptPath` is re-validated inside the helper (§3: never trust
+    /// process, as the `app` product into `installPrefix`, never linked onto the user's Terminal
+    /// PATH (D8). `installScriptPath` is re-validated inside the helper (§3: never trust
     /// the caller) before any shell call — must resolve to a real file whose path literally
     /// ends `/Contents/Resources/cli-src/install.sh`, the one fixed layout this script ever
     /// produces; nothing else is accepted regardless of what the GUI sends.
@@ -757,38 +776,19 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         var removedPaths = [prefix]
         _ = runner.run("/bin/rm", ["-rf", prefix])
 
-        // install.sh's own PATH convenience (`/usr/local/bin/ntfsmac` -> `installPrefix`/bin/
-        // ntfsmac) is never created by the brew tap — brew manages its own `opt/homebrew/bin`
-        // symlink and removes it itself on `brew uninstall`. Only clean up the one *we* might
-        // have created, and only if it still points where we'd have pointed it — never blow
-        // away an unrelated file a user happens to have at that path. Checked against the
-        // fixed `installPrefix` constant (not `ntfsmacPrefix`): that symlink only ever targets
-        // the install.sh layout, regardless of which prefix this helper resolved as active.
-        let pathSymlink = "/usr/local/bin/ntfsmac"
-        let linkTarget = runner.run("/bin/readlink", [pathSymlink])
-        if linkTarget.exitCode == 0,
-           linkTarget.output.trimmingCharacters(in: .whitespacesAndNewlines) == "\(installPrefix)/bin/ntfsmac" {
-            removedPaths.append(pathSymlink)
-            _ = runner.run("/bin/rm", ["-f", pathSymlink])
-        }
-
         if let home = Self.invokingUserHomeDirectory() {
-            let cachePath = home.appendingPathComponent(".anylinuxfs").path
-            removedPaths.append(cachePath)
-            _ = runner.run("/bin/rm", ["-rf", cachePath])
-
-            let logsDir = home.appendingPathComponent("Library/Logs")
-            let logFiles = (try? FileManager.default.contentsOfDirectory(atPath: logsDir.path)) ?? []
-            let matchingLogs = logFiles
-                .filter { $0.hasPrefix("anylinuxfs") && $0.hasSuffix(".log") }
-                .map { logsDir.appendingPathComponent($0).path }
-            if !matchingLogs.isEmpty {
-                removedPaths.append(contentsOf: matchingLogs)
-                _ = runner.run("/bin/rm", ["-f"] + matchingLogs)
-            }
+            let statePaths = Self.appUserStatePaths(home: home)
+            removedPaths.append(contentsOf: statePaths)
+            _ = runner.run("/bin/rm", ["-rf"] + statePaths)
         }
 
         encode(CommandResult(output: removedPaths.joined(separator: "\n"), exitCode: 0), reply: reply)
+    }
+
+    /// The app's own per-user folders (D8): guest + settings, and logs. Never `~/.anylinuxfs` or
+    /// the CLI's `ntfsmac-cli` folders — those belong to a different product.
+    public static func appUserStatePaths(home: URL) -> [String] {
+        [appProfileDirectory(home: home).path, appLogDirectory(home: home).path]
     }
 
     private func noActiveNfsMount() -> Bool {
@@ -861,7 +861,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             return
         }
         let stagedScriptPath = stagedCliSrcDir.appendingPathComponent("install.sh")
-        let result = runner.run(stagedScriptPath.path, ["--no-path-link"])
+        let result = runner.run(stagedScriptPath.path, ["--no-path-link", "--product", "app", "--prefix", installPrefix])
         if result.exitCode == 0 {
             try? expectedCLITreeHash.write(toFile: markerPath, atomically: true, encoding: .utf8)
         }
@@ -898,14 +898,24 @@ public final class HelperService: NSObject, HelperXPCProtocol {
     public func listDrives(reply: @escaping (Data?, String?) -> Void) {
         Self.mutationLock.lock()
         defer { Self.mutationLock.unlock() }
-        let prefixBin = "\(resolvePrefix())/bin/anylinuxfs"
+        let prefix = resolvePrefix()
+        let prefixBin = "\(prefix)/bin/anylinuxfs"
         let anylinuxfs = FileManager.default.isExecutableFile(atPath: prefixBin) ? prefixBin : resolveAnylinuxfsPath()
         guard FileManager.default.isExecutableFile(atPath: anylinuxfs) else {
             reply(nil, "rejected: anylinuxfs not found or not executable at \(anylinuxfs)")
             return
         }
-        let microsoft = runner.run(anylinuxfs, ["list", "--microsoft"], timeout: 10.0)
-        let linux = runner.run(anylinuxfs, ["list", "--linux"], timeout: 10.0)
+        // `/usr/bin/env` passes the runner's root-path check itself, so anylinuxfs gets the same
+        // check here explicitly before it is ever run as root.
+        if geteuid() == 0 && !isSecureRootOwnedExecutable(atPath: anylinuxfs) {
+            reply(nil, refusedExecutionMessage(for: anylinuxfs))
+            return
+        }
+        // Run as root here, so anylinuxfs's settings and logs stay inside the root-owned runtime
+        // tree (removed with it) instead of root's own ~/.anylinuxfs.
+        let env = ["NTFSMAC_PROFILE_DIR=\(prefix)/var", "NTFSMAC_LOG_DIR=\(prefix)/var/log", anylinuxfs]
+        let microsoft = runner.run("/usr/bin/env", env + ["list", "--microsoft"], timeout: 10.0)
+        let linux = runner.run("/usr/bin/env", env + ["list", "--linux"], timeout: 10.0)
         let exitCode: Int32
         let combinedOutput: String
         if microsoft.exitCode == 0 || linux.exitCode == 0 {

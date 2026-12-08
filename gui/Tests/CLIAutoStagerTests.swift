@@ -266,7 +266,7 @@ private final class DelayingCLIStaging: CLIStaging {
         Issue.record("succeeded-but-missing must not render as a spinner")
         return
     }
-    #expect(reason.contains("/usr/local/ntfsmac"))
+    #expect(reason.contains(installPrefix))
 }
 
 @Test func stagingPhaseDiagnosticDetail() {

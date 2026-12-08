@@ -36,11 +36,18 @@ fi
 # the self tree are searched — never PATH or the generic homebrew opt prefix.
 resolve_vendor_bin_prefix_list() {
   local effective_uid="${NTFSMAC_EFFECTIVE_UID:-$EUID}"
+  # D8: an explicit NTFSMAC_PREFIX wins; otherwise this script's own install tree comes first, so
+  # the GUI's runtime and a CLI install side by side never run each other's binaries.
+  local first="$RESOLVE_VENDOR_BIN_SELF_PREFIX" second="$RESOLVE_VENDOR_BIN_PREFIX"
+  if [[ -n "${NTFSMAC_PREFIX:-}" ]]; then
+    first="$RESOLVE_VENDOR_BIN_PREFIX"
+    second="$RESOLVE_VENDOR_BIN_SELF_PREFIX"
+  fi
   local candidates
   if [[ $effective_uid -eq 0 && "${NTFSMAC_ALLOW_UNSAFE_PATH:-0}" != "1" ]]; then
-    candidates=("$RESOLVE_VENDOR_BIN_PREFIX" "$RESOLVE_VENDOR_BIN_SELF_PREFIX")
+    candidates=("$first" "$second")
   else
-    candidates=("$RESOLVE_VENDOR_BIN_PREFIX" "$RESOLVE_VENDOR_BIN_HOMEBREW_OPT_PREFIX" "$RESOLVE_VENDOR_BIN_SELF_PREFIX")
+    candidates=("$first" "$second" "$RESOLVE_VENDOR_BIN_HOMEBREW_OPT_PREFIX")
   fi
 
   local seen=$'\n' candidate

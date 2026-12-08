@@ -324,3 +324,36 @@ make_tree_with_guest() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"sha256"* ]] || false
 }
+
+# D8: the GUI's helper stages its own runtime tree, separate from any CLI install.
+@test "product: --product app --prefix stages a GUI runtime with no PATH link" {
+  local runtime="$PREFIX_DIR/gui runtime"
+  unset NTFSMAC_PREFIX
+  run "$SCRIPT" --product app --prefix "$runtime"
+  [ "$status" -eq 0 ]
+  [ -x "$runtime/bin/anylinuxfs" ]
+  [ "$(cat "$runtime/libexec/ntfsmac/product")" = "app" ]
+  [ ! -e "$NTFSMAC_PATH_SYMLINK" ]
+  grep -qF "LIBEXEC=\"$runtime/libexec/ntfsmac\"" "$runtime/bin/ntfsmac"
+}
+
+@test "product: a CLI install carries no product marker" {
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ ! -e "$PREFIX_DIR/libexec/ntfsmac/product" ]
+}
+
+@test "product: unknown products and a missing --prefix value are a HARD-STOP" {
+  run "$SCRIPT" --product other
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"HARD-STOP"* ]] || false
+  run "$SCRIPT" --prefix
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"HARD-STOP"* ]] || false
+}
+
+@test "product: the dispatcher help no longer claims to remove the GUI helper" {
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  ! grep -q 'GUI helper' "$PREFIX_DIR/bin/ntfsmac"
+}

@@ -1,8 +1,8 @@
 import Foundation
 import HelperShared
 
-/// Detects whether the CLI + vendored binaries are actually staged at `installPrefix`
-/// (`/usr/local/ntfsmac`) — distinct from `HelperInstaller`, which only blesses the privileged
+/// Detects whether the app's runtime (CLI scripts + vendored binaries) is actually staged at
+/// `installPrefix` (the app's own root-owned runtime tree, D8) — distinct from `HelperInstaller`, which only blesses the privileged
 /// XPC helper daemon and assumes the CLI tree already exists (`build/package-app.sh`'s own
 /// comment: "Does NOT bundle vendor/bin/* ... CLI installed separately via install.sh/tap
 /// before the GUI DMG is ever opened" — a deliberate architecture choice, not a gap this file
@@ -19,10 +19,8 @@ public final class CLIInstallChecker: ObservableObject {
     private let anylinuxfsPaths: [String]
     private let fileManager: FileManager
 
-    /// Checks every install location the CLI could actually be at (`installPrefix` — install.sh
-    /// / manual — or `homebrewOptPrefix` — `brew install ntfsmac`, which Homebrew's own no-sudo
-    /// policy keeps out of `installPrefix`) — same candidate list `HelperService` resolves
-    /// against, so the GUI's "CLI not installed" gate agrees with what the privileged helper
+    /// Checks the app's own runtime tree (`installPrefix`), never a separately installed CLI —
+    /// same candidate list `HelperService` resolves against, so the GUI's "CLI not installed" gate agrees with what the privileged helper
     /// can actually reach.
     ///
     /// `anylinuxfsPaths`: the dispatcher script (`ntfsmac`) alone is not sufficient — mount

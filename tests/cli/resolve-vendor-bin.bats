@@ -276,3 +276,19 @@ make_install_tree() {
   rm -rf "$temp_dir"
   [ "$output" = "$tree" ]
 }
+
+# D8: a GUI runtime tree and a CLI install can sit side by side; each uses its own binaries.
+@test "without NTFSMAC_PREFIX the resolver's own tree comes before the default CLI prefix" {
+  local temp_dir tree
+  temp_dir="$(cd -P "$(mktemp -d)" && pwd)"
+  tree="$temp_dir/gui runtime"
+  make_install_tree "$tree"
+  run env -i PATH=/usr/bin:/bin bash -c "
+    export NTFSMAC_EFFECTIVE_UID=0
+    source \"$tree/libexec/ntfsmac/lib/resolve-vendor-bin.sh\"
+    resolve_vendor_bin_prefix_list | head -1
+  "
+  rm -rf "$temp_dir"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$tree" ]
+}

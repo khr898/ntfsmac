@@ -148,13 +148,7 @@ STUB
   [ ! -d "$NTFSMAC_PREFIX" ]
 }
 
-@test "as non-root: leaves the privileged helper files in place" {
-  run "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"not running as root"* ]]
-}
-
-@test "as root: removes the privileged helper's launchd plist and binary and unsets disabled state" {
+@test "as root: never touches the GUI's privileged helper (D8)" {
   mkdir -p "$(dirname "$NTFSMAC_HELPER_PLIST")" "$(dirname "$NTFSMAC_HELPER_BIN")"
   touch "$NTFSMAC_HELPER_PLIST" "$NTFSMAC_HELPER_BIN"
   cat > "$STUB_DIR/id" <<'STUB'
@@ -169,13 +163,13 @@ STUB
   chmod +x "$STUB_DIR/id" "$STUB_DIR/launchctl"
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [ ! -f "$NTFSMAC_HELPER_PLIST" ]
-  [ ! -f "$NTFSMAC_HELPER_BIN" ]
-  run cat "$SCRATCH/launchctl.log"
-  [[ "$output" == *"enable system/com.khr898.ntfsmac.helper"* ]]
+  [ -f "$NTFSMAC_HELPER_PLIST" ]
+  [ -f "$NTFSMAC_HELPER_BIN" ]
+  [ ! -e "$SCRATCH/launchctl.log" ]
+  ! grep -q 'com.khr898.ntfsmac.helper' "$BATS_TEST_DIRNAME/../../cli/commands/uninstall.sh"
 }
 
-@test "self-elevates via sudo when not root, so the privileged helper actually gets removed" {
+@test "self-elevates via sudo when not root, so the root-owned prefix can be removed" {
   unset NTFSMAC_SKIP_ROOT_CHECK
   cat > "$STUB_DIR/sudo" <<STUB
 #!/bin/bash

@@ -608,3 +608,21 @@ private final class FakeDriveListingHelper: DriveListingHelper {
     #expect(scanner.drives.map(\.identifier) == ["disk4s2", "disk4s3"])
 }
 
+
+// D8: the app's guest lives in its own folder, not ~/.anylinuxfs.
+@MainActor @Test func appCacheStateReadsTheAppsOwnProfileFolder() throws {
+    let home = URL(fileURLWithPath: "/Users/someone")
+    #expect(appProfileDirectory(home: home).path == "/Users/someone/Library/Application Support/ntfsmac-app")
+    #expect(appLogDirectory(home: home).path == "/Users/someone/Library/Logs/ntfsmac-app")
+
+    let profile = FileManager.default.temporaryDirectory.appendingPathComponent("app-profile-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: profile) }
+    #expect(DriveScanner.defaultCacheState(profileDirectory: profile) == .notInitialized)
+    let base = profile.appendingPathComponent("alpine-x")
+    try FileManager.default.createDirectory(at: base.appendingPathComponent("rootfs/bin"), withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: base.appendingPathComponent("rootfs/usr/sbin"), withIntermediateDirectories: true)
+    for file in ["rootfs.ver", "rootfs/bin/bash", "rootfs/usr/sbin/rpc.nfsd"] {
+        try Data().write(to: base.appendingPathComponent(file))
+    }
+    #expect(DriveScanner.defaultCacheState(profileDirectory: profile) == .initialized)
+}

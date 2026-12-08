@@ -216,7 +216,7 @@ commands:
                                       Flags: --preserve-private-relay, --fs-driver ntfs-3g|ntfs3, --read-only
   unmount [device|mount_point]       Unmount a drive (omit to pick from active mounts)
   diagnose [--json]                  Read-only health check
-  uninstall [--force] [--keep-cache] Remove the CLI, vendored deps, and the GUI helper
+  uninstall [--force] [--keep-cache] Remove the CLI, its guest, settings and logs
   help                               Show this message
 
 'ntfsmac uninstall --help' shows uninstall's flags in detail.
@@ -491,6 +491,9 @@ main() {
   # the user never asked for. Standalone/tap installs (no flag) keep the symlink unchanged.
   local skip_link=""
   local cli_proxy=""
+  # D8: `--product app --prefix <runtime>` is how the GUI's helper stages its own runtime tree,
+  # separate from any CLI install; it never links onto PATH and keeps its own folders.
+  local product="cli"
   local i=1
   while [[ $i -le $# ]]; do
     local arg="${!i}"
@@ -505,9 +508,33 @@ main() {
       --proxy=*)
         cli_proxy="${arg#--proxy=}"
         ;;
+      --product)
+        i=$((i + 1))
+        product="${!i:-}"
+        ;;
+      --prefix)
+        i=$((i + 1))
+        PREFIX="${!i:-}"
+        if [[ "$PREFIX" != /* ]]; then
+          echo "install.sh: HARD-STOP — --prefix needs an absolute path; nothing installed" >&2
+          exit 1
+        fi
+        ;;
     esac
     i=$((i + 1))
   done
+
+  case "$product" in
+    cli) ;;
+    app)
+      skip_link=1
+      INSTALL_PRODUCT_DIR="ntfsmac-app"
+      ;;
+    *)
+      echo "install.sh: HARD-STOP — --product must be cli or app; nothing installed" >&2
+      exit 1
+      ;;
+  esac
 
   if [[ -n "$cli_proxy" ]] && ! valid_proxy_url "$cli_proxy"; then
     echo "install.sh: HARD-STOP — invalid proxy URL (expected scheme://[user[:pass]@]host[:port]); nothing installed" >&2
@@ -521,6 +548,11 @@ main() {
   guest="$(install_guest)" || exit 1
   install_binaries || exit 1
   install_cli || exit 1
+  if [[ "$product" == app ]]; then
+    printf 'app\n' > "$PREFIX/libexec/ntfsmac/product" || exit 1
+  else
+    rm -f "$PREFIX/libexec/ntfsmac/product"
+  fi
 
   # Enforce root:wheel ownership and strip group/other write permissions.
   if [[ $EUID -eq 0 ]]; then

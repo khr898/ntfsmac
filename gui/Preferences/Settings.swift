@@ -1,4 +1,5 @@
 import Foundation
+import HelperShared
 import ServiceManagement
 import CFNetwork
 
@@ -108,7 +109,7 @@ public final class Settings: ObservableObject {
     ) {
         self.defaults = defaults
         self.loginService = loginService
-        self.configFileURL = configFileURL ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".anylinuxfs/config.toml")
+        self.configFileURL = configFileURL ?? appProfileDirectory(home: FileManager.default.homeDirectoryForCurrentUser).appendingPathComponent("config.toml")
 
         let persisted = defaults.object(forKey: Keys.launchAtLogin) as? Bool ?? Defaults.launchAtLogin
         let registrationStatus = Self.registrationStatus(for: loginService, fallbackEnabled: persisted)

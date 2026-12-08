@@ -404,9 +404,11 @@ public final class DriveScanner: ObservableObject {
         }
     }
 
-    public static func defaultCacheState() -> AlpineRuntimeCacheState {
+    public static func defaultCacheState(
+        profileDirectory: URL = appProfileDirectory(home: FileManager.default.homeDirectoryForCurrentUser)
+    ) -> AlpineRuntimeCacheState {
         let fileManager = FileManager.default
-        let anylinuxfsDir = fileManager.homeDirectoryForCurrentUser.appendingPathComponent(".anylinuxfs")
+        let anylinuxfsDir = profileDirectory
         guard let contents = try? fileManager.contentsOfDirectory(atPath: anylinuxfsDir.path) else {
             return .notInitialized
         }
@@ -428,9 +430,11 @@ public final class DriveScanner: ObservableObject {
         return .incomplete
     }
 
-    public static func defaultPreserveCache() -> Bool {
+    public static func defaultPreserveCache(
+        profileDirectory: URL = appProfileDirectory(home: FileManager.default.homeDirectoryForCurrentUser)
+    ) -> Bool {
         let fileManager = FileManager.default
-        let anylinuxfsDir = fileManager.homeDirectoryForCurrentUser.appendingPathComponent(".anylinuxfs")
+        let anylinuxfsDir = profileDirectory
         guard let contents = try? fileManager.contentsOfDirectory(atPath: anylinuxfsDir.path) else {
             return false
         }

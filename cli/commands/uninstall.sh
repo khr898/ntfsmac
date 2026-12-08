@@ -7,10 +7,9 @@
 # itself creates outside PREFIX: this product's guest + settings folder
 # (~/Library/Application Support/ntfsmac-cli) and log folder (~/Library/Logs/ntfsmac-cli), see
 # cli/lib/runtime-alpine.sh, plus what older releases left in ~/.anylinuxfs and
-# ~/Library/Logs/anylinuxfs*.log (ntfsmac's own files only; never the whole Library/Logs dir). Run with sudo to also remove the GUI's privileged helper (root-owned
-# files under /Library/{LaunchDaemons,PrivilegedHelperTools} — a non-root process cannot
-# touch them, and per L5 this script never re-authenticates itself to gain that access; the
-# GUI's own Preferences "Uninstall" control uses the already-authorized XPC helper instead).
+# ~/Library/Logs/anylinuxfs*.log (ntfsmac's own files only; never the whole Library/Logs dir).
+# The GUI app is a separate product (D8): its privileged helper, runtime tree and ntfsmac-app
+# folders are never touched here — the app's own Uninstall control removes those.
 set -u
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
@@ -151,31 +150,10 @@ remove_legacy_state() {
   return 0
 }
 
-remove_privileged_helper_if_root() {
-  local plist="${NTFSMAC_HELPER_PLIST:-/Library/LaunchDaemons/com.khr898.ntfsmac.helper.plist}"
-  local bin="${NTFSMAC_HELPER_BIN:-/Library/PrivilegedHelperTools/com.khr898.ntfsmac.helper}"
-
-  if [[ "$(id -u)" -ne 0 ]]; then
-    echo "uninstall: not running as root — the GUI's privileged helper (if installed) was left in place."
-    echo "uninstall: re-run with 'sudo' to remove it too, or use the GUI's own Uninstall control in Preferences."
-    return 0
-  fi
-  if launchctl print system/com.khr898.ntfsmac.helper >/dev/null 2>&1; then
-    launchctl bootout system/com.khr898.ntfsmac.helper >/dev/null 2>&1
-  fi
-  rm -f "$plist"
-  rm -f "$bin"
-  tccutil reset SystemPolicyAllFiles com.khr898.ntfsmac.helper >/dev/null 2>&1 || true
-  tccutil reset All com.khr898.ntfsmac.helper >/dev/null 2>&1 || true
-  launchctl enable system/com.khr898.ntfsmac.helper >/dev/null 2>&1 || true
-  echo "uninstall: removed privileged helper (ran as root)"
-}
-
 cmd_uninstall() {
-  # Self-elevate so a single `ntfsmac uninstall` actually finishes the whole job — the GUI's
-  # privileged helper (/Library/LaunchDaemons, /Library/PrivilegedHelperTools) can only be
-  # removed as root, and previously this just printed "re-run with sudo" and left it in
-  # place. Same pattern as mount.sh's self-elevation; resolve_invoker_home() above is what
+  # Self-elevate so a single `ntfsmac uninstall` actually finishes the whole job — the prefix is
+  # root-owned. The GUI's privileged helper belongs to the app and is never touched here (D8).
+  # Same pattern as mount.sh's self-elevation; resolve_invoker_home() above is what
   # keeps the guest/settings/log removal pointed at the real user's home once this re-execs as
   # root, not root's own.
   if [[ $EUID -ne 0 && "${NTFSMAC_SKIP_ROOT_CHECK:-}" != "1" ]]; then
@@ -214,7 +192,6 @@ cmd_uninstall() {
   remove_rootfs_cache "$keep_cache"
   remove_logs
   remove_legacy_state
-  remove_privileged_helper_if_root
 
   echo "uninstall: done"
   return 0

@@ -460,41 +460,10 @@ private final class UnknownSecurityCleanupRunner: PrivilegedCommandRunning {
     #expect(rmPrefixCall != nil)
 }
 
-/// Stubs `/bin/readlink` to report the symlink points where install.sh would have pointed
-/// it, so `removeDependencies` should clean it up as part of a no-leftovers uninstall.
-private final class SymlinkAwareRunner: PrivilegedCommandRunning {
-    private(set) var calls: [FakeRunner.Call] = []
-
-    func run(_ executablePath: String, _ arguments: [String]) -> CommandResult {
-        calls.append(FakeRunner.Call(executablePath: executablePath, arguments: arguments))
-        if executablePath == "/bin/readlink" {
-            return CommandResult(output: "\(installPrefix)/bin/ntfsmac\n", exitCode: 0)
-        }
-        return CommandResult(output: "", exitCode: 0)
-    }
-
-    func runPipingStdin(_ input: String, to executablePath: String, _ arguments: [String]) -> CommandResult {
-        CommandResult(output: "", exitCode: 0)
-    }
-}
-
-@Test func removeDependenciesRemovesThePathSymlinkWhenItPointsIntoInstallPrefix() async {
-    let runner = SymlinkAwareRunner()
-    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
-    let (data, error) = await awaitReply { reply in
-        service.removeDependencies(authorization: testAuth(), reply: reply)
-    }
-    #expect(data != nil)
-    #expect(error == nil)
-    let symlinkRemoval = runner.calls.first { $0.executablePath == "/bin/rm" && $0.arguments == ["-f", "/usr/local/bin/ntfsmac"] }
-    #expect(symlinkRemoval != nil)
-}
-
-@Test func removeDependenciesLeavesAnUnrelatedSymlinkAlone() async {
+// D8: the app's runtime and the CLI are separate products. The app never links onto PATH, so its
+// uninstall must never touch the CLI's `/usr/local/bin/ntfsmac` or `/usr/local/ntfsmac`.
+@Test func removeDependenciesNeverTouchesTheCLIInstall() async {
     let runner = FakeRunner()
-    // Empty stub output covers both the mount-check ("not mounted") and readlink ("succeeds"
-    // with empty output, which never matches "installPrefix/bin/ntfsmac") — must never fire
-    // the symlink rm in that case.
     runner.stubbedResult = CommandResult(output: "", exitCode: 0)
     let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner)
     let (data, error) = await awaitReply { reply in
@@ -502,8 +471,22 @@ private final class SymlinkAwareRunner: PrivilegedCommandRunning {
     }
     #expect(data != nil)
     #expect(error == nil)
-    let symlinkRemoval = runner.calls.first { $0.executablePath == "/bin/rm" && $0.arguments == ["-f", "/usr/local/bin/ntfsmac"] }
-    #expect(symlinkRemoval == nil)
+    #expect(!runner.calls.contains { $0.executablePath == "/bin/readlink" })
+    #expect(!runner.calls.contains { $0.arguments.contains { $0.hasPrefix("/usr/local") } })
+}
+
+@Test func appRuntimeLivesOutsideTheCLIPrefixAndOffPATH() {
+    #expect(installPrefix == "/Library/Application Support/com.khr898.ntfsmac/runtime")
+    #expect(ntfsmacCandidatePrefixes == [installPrefix])
+    #expect(resolveAnylinuxfsPath() == "\(installPrefix)/bin/anylinuxfs")
+}
+
+@Test func appUserStateIsTheAppsOwnFoldersNeverLegacyOrCLIState() {
+    let home = URL(fileURLWithPath: "/Users/someone")
+    #expect(HelperService.appUserStatePaths(home: home) == [
+        "/Users/someone/Library/Application Support/ntfsmac-app",
+        "/Users/someone/Library/Logs/ntfsmac-app",
+    ])
 }
 
 @Test func teardownRejectsInvalidSessionWithoutRunningAnything() async {
@@ -598,7 +581,7 @@ private func makeStagedInstallScript(content: String = "#!/bin/sh\nexit 0\n") th
     #expect(runner.calls[0].executablePath.hasPrefix("\(stagingRoot)/stage-"), "must stage under the injected root-owned staging root, never /tmp")
     #expect(runner.calls[0].executablePath.hasSuffix("/cli-src/install.sh"))
     #expect(runner.calls[0].executablePath != scriptPath.path, "must execute from isolated root-owned staging directory to prevent TOCTOU")
-    #expect(runner.calls[0].arguments == ["--no-path-link"])
+    #expect(runner.calls[0].arguments == ["--no-path-link", "--product", "app", "--prefix", installPrefix])
 }
 
 @Test func stageCLIRejectsWhenContentHashDoesNotMatchPinnedValue() async throws {
@@ -887,8 +870,12 @@ private final class ExitSinkProbe: @unchecked Sendable {
     #expect(result.output.contains("disk4"))
     #expect(result.output.contains("BitLocker"))
     #expect(runner.calls.count == 2)
-    #expect(runner.calls[0].arguments == ["list", "--microsoft"])
-    #expect(runner.calls[1].arguments == ["list", "--linux"])
+    // D8: anylinuxfs keeps its settings and logs inside the app's root-owned runtime tree, never
+    // root's own ~/.anylinuxfs, so removing the runtime leaves nothing behind.
+    let env = ["NTFSMAC_PROFILE_DIR=\(tmpDir.path)/var", "NTFSMAC_LOG_DIR=\(tmpDir.path)/var/log", anylinuxfsPath.path]
+    #expect(runner.calls[0].executablePath == "/usr/bin/env")
+    #expect(runner.calls[0].arguments == env + ["list", "--microsoft"])
+    #expect(runner.calls[1].arguments == env + ["list", "--linux"])
     #expect(runner.timeouts == [10.0, 10.0])
 }
 
@@ -1362,4 +1349,13 @@ final class SlowRunner: PrivilegedCommandRunning, @unchecked Sendable {
     func runPipingStdin(_ input: String, to executablePath: String, _ arguments: [String]) -> CommandResult {
         run(executablePath, arguments)
     }
+}
+
+@Test func exportAppProductDirectoriesPointsChildProcessesAtTheAppsFolders() {
+    exportAppProductDirectories(home: URL(fileURLWithPath: "/Users/someone"))
+    let env = ProcessInfo.processInfo.environment
+    #expect(env["NTFSMAC_PRODUCT"] == "app")
+    #expect(env["NTFSMAC_PROFILE_DIR"] == "/Users/someone/Library/Application Support/ntfsmac-app")
+    #expect(env["NTFSMAC_LOG_DIR"] == "/Users/someone/Library/Logs/ntfsmac-app")
+    unsetenv("NTFSMAC_PRODUCT"); unsetenv("NTFSMAC_PROFILE_DIR"); unsetenv("NTFSMAC_LOG_DIR")
 }

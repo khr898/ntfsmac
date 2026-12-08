@@ -23,7 +23,7 @@ public enum HelperUninstallState: Equatable, Sendable {
 }
 
 /// Drives the "Uninstall ntfsmac" flow from Preferences: removes `$installPrefix` + the real
-/// user's `~/.anylinuxfs`/logs (`HelperService.removeDependencies`), then un-blesses the
+/// user's `ntfsmac-app` guest/settings and logs (`HelperService.removeDependencies`), then un-blesses the
 /// privileged helper itself (`HelperService.uninstallHelper`) — always in that order, since
 /// `uninstallHelper` makes the mach service disappear and nothing can be requested through it
 /// afterward. Once both steps succeed, dragging the .app to Trash leaves no leftovers.
