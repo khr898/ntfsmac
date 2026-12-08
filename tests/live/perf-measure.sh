@@ -5,7 +5,7 @@
 # Privacy: output names the device id (diskXsY) only. No volume label, mount path, serial number,
 # IP address, interface name, hostname or username is recorded or printed.
 # Safety: no network access, no PF/route changes. Throughput files are written only under
-# <mountpoint>/.ntfsmac-perf-<uuid>/ and removed afterwards. Nothing is formatted or repaired.
+# <mountpoint>/ntfsmac-bench/run-<uuid>/ and removed afterwards (ntfsmac-bench/ too, if this run made it). Nothing is formatted or repaired.
 #
 # Sourcing this file (bats) defines the functions without running main.
 set -euo pipefail
@@ -245,16 +245,41 @@ perf_purge_cache() {
   fi
 }
 
+# perf_workdir mountpoint — makes <mountpoint>/ntfsmac-bench/run-<uuid>/ and sets PERF_WORK. The
+# one ntfsmac-bench/ folder holds every run, so a drive with data on it is never written elsewhere.
+# A symlinked ntfsmac-bench is refused. perf_workdir_cleanup removes the run folder, and
+# ntfsmac-bench/ only when this run created it and it is empty.
+perf_workdir() {
+  PERF_BENCH_DIR="$1/ntfsmac-bench"
+  PERF_BENCH_CREATED=0
+  PERF_WORK=""
+  if [[ -L "$PERF_BENCH_DIR" ]]; then
+    printf 'perf-measure: %s is a symlink; refusing to write through it\n' "ntfsmac-bench" >&2
+    return 1
+  fi
+  if [[ ! -d "$PERF_BENCH_DIR" ]]; then
+    mkdir "$PERF_BENCH_DIR" || return 1
+    PERF_BENCH_CREATED=1
+  fi
+  PERF_WORK="$PERF_BENCH_DIR/run-$(/usr/bin/uuidgen)"
+  mkdir "$PERF_WORK" || { perf_workdir_cleanup; return 1; }
+}
+
+perf_workdir_cleanup() {
+  [[ -n "${PERF_WORK:-}" ]] && rm -rf "$PERF_WORK"
+  if (( ${PERF_BENCH_CREATED:-0} )); then rmdir "$PERF_BENCH_DIR" 2>/dev/null || true; fi
+}
+
 # perf_run_throughput mountpoint — prints "metric value" lines (MiB/s, files/s, ms).
 perf_run_throughput() {
   local mount_point="$1"
   local seq_mib="${NTFSMAC_PERF_SEQ_MIB:-2048}" small_count="${NTFSMAC_PERF_SMALL_COUNT:-5000}"
   local work src t0 t1 bytes
-  work="$mount_point/.ntfsmac-perf-$(/usr/bin/uuidgen)"
+  perf_workdir "$mount_point" || return 1
+  work="$PERF_WORK"
   src="$(mktemp -d "${TMPDIR:-/tmp}/ntfsmac-perf-src.XXXXXX")"
   # shellcheck disable=SC2064 # expand now: the paths are fixed for this run
-  trap "rm -rf '$work' '$src'" EXIT
-  mkdir "$work"
+  trap "rm -rf '$src'; perf_workdir_cleanup" EXIT
   bytes=$((seq_mib * 1048576))
 
   t0="$(perf_now_ms)"
@@ -294,7 +319,8 @@ perf_run_throughput() {
   t1="$(perf_now_ms)"
   printf 'small_delete_ms %s\n' $((t1 - t0))
 
-  rm -rf "$work" "$src"
+  rm -rf "$src"
+  perf_workdir_cleanup
   trap - EXIT
 }
 
@@ -306,11 +332,11 @@ perf_run_parallel() {
   local seq_mib="${NTFSMAC_PERF_SEQ_MIB:-2048}" small_count="${NTFSMAC_PERF_SMALL_COUNT:-5000}"
   local work src t0 t1 i share pids=()
   local seq_shares=() small_shares=()
-  work="$mount_point/.ntfsmac-perf-$(/usr/bin/uuidgen)"
+  perf_workdir "$mount_point" || return 1
+  work="$PERF_WORK"
   src="$(mktemp -d "${TMPDIR:-/tmp}/ntfsmac-perf-src.XXXXXX")"
   # shellcheck disable=SC2064 # expand now: the paths are fixed for this run
-  trap "rm -rf '$work' '$src'" EXIT
-  mkdir "$work" || { rm -rf "$src"; trap - EXIT; return 1; }
+  trap "rm -rf '$src'; perf_workdir_cleanup" EXIT
   # read loops, not mapfile: /bin/bash on macOS is 3.2
   while read -r share; do seq_shares+=("$share"); done < <(perf_split_counts "$seq_mib" "$n")
   while read -r share; do small_shares+=("$share"); done < <(perf_split_counts "$small_count" "$n")
@@ -367,7 +393,8 @@ perf_run_parallel() {
   t1="$(perf_now_ms)"
   printf 'par_small_read_files_s %s\n' "$(perf_files_per_s "$small_count" $((t1 - t0)))"
 
-  rm -rf "$work" "$src"
+  rm -rf "$src"
+  perf_workdir_cleanup
   trap - EXIT
 }
 

@@ -33,8 +33,11 @@ tests/live/perf-measure.sh --disk disk4s2 --scenario b_popover_closed
 tests/live/perf-measure.sh --disk disk4s2 --scenario c_popover_open
 ```
 
-Throughput and latency (needs 3 GiB free; writes only to `.ntfsmac-perf-<uuid>/` on the volume and
-deletes it afterwards):
+Throughput and latency (needs 3 GiB free; writes only to `ntfsmac-bench/run-<uuid>/` on the volume
+and deletes it afterwards, plus `ntfsmac-bench/` itself if the run created it). The default workload
+is 2 GiB sequential + 5,000 × 16 KiB files; shrink it for a slow drive with
+`NTFSMAC_PERF_SEQ_MIB=512 NTFSMAC_PERF_SMALL_COUNT=1000`. Each JSON line records the workload
+size, so only compare runs with the same `workload`:
 
 ```bash
 tests/live/perf-measure.sh --disk disk4s2 --scenario ssd_throughput --duration 10 --throughput --remount
@@ -64,6 +67,8 @@ drive normally at the end.
 sudo tests/live/throughput-matrix.sh --disk disk4s2 --disposable
 # only some knobs (the baseline is always included)
 sudo tests/live/throughput-matrix.sh --disk disk4s2 --disposable --knobs K1,K6 --runs 3
+# a drive with data on it: safe variants only (no async export, ntfs3, NFSv4 or actimeo)
+sudo tests/live/throughput-matrix.sh --disk disk4s2 --safe-only
 ```
 
 Every variant runs the single-stream workloads and the `--parallel 4` workloads (change with

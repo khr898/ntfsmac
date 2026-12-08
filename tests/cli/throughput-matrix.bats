@@ -195,3 +195,24 @@ load_functions() {
   [ "$(grep -c '${extra\[@\]+"${extra\[@\]}"}' "$SCRIPT")" -eq 1 ]
   [ "$(grep -c '${thread_env\[@\]+"${thread_env\[@\]}"}' "$SCRIPT")" -eq 1 ]
 }
+
+@test "throughput-matrix: --safe-only replaces --disposable for a drive with data on it" {
+  NTFSMAC_BENCH_EUID=501 run bash "$SCRIPT" --disk disk4s2 --safe-only
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"--disposable"* ]] || false
+  [[ "$output" == *"sudo"* ]] || false
+}
+
+@test "throughput-matrix: safe-only selection keeps only safe variants" {
+  load_functions
+  run matrix_select_variants "" 1
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == base$'\t'* ]] || false
+  for line in "${lines[@]}"; do
+    [ "$(cut -f3 <<< "$line")" = "safe" ]
+  done
+  [[ "$output" != *async* && "$output" != *ntfs3* && "$output" != *vers4* && "$output" != *actimeo* ]] || false
+  run matrix_select_variants "K6,K7" 1
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "${lines[0]}" == base$'\t'* ]] || false
+}

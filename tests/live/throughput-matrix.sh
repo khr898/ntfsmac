@@ -1,10 +1,12 @@
 #!/bin/bash
 # tests/live/throughput-matrix.sh — one-knob-at-a-time transfer-speed matrix (next_ver T18).
 #
-#   sudo tests/live/throughput-matrix.sh --disk diskXsY --disposable [--runs 3] [--knobs K1,K6]
-#        [--parallel 4] [--k10-vcpus N] [--out FILE]
+#   sudo tests/live/throughput-matrix.sh --disk diskXsY (--disposable | --safe-only) [--runs 3]
+#        [--knobs K1,K6] [--parallel 4] [--k10-vcpus N] [--out FILE]
 #
-# BENCH ONLY. Run it only against an NTFS drive you have marked as disposable:
+# --safe-only runs only the variants labelled "safe" (no async export, ntfs3, NFSv4 or actimeo) and
+# is the only mode for a drive with data on it; writes stay in <volume>/ntfsmac-bench/.
+# BENCH ONLY. Run the full matrix only against an NTFS drive you have marked as disposable:
 # - K6 (async export) acknowledges writes before they reach the disk; K7 (ntfs3) is the opt-in
 #   kernel driver. Either can lose data if the drive is unplugged mid-write.
 # - Knobs ntfsmac doesn't expose yet are mounted by calling `anylinuxfs mount` directly with the
@@ -66,12 +68,13 @@ matrix_variants() {
   printf '%s\n' "${rows[@]}"
 }
 
-# matrix_select_variants knobs — variants whose knob is in the comma list (baseline always kept).
+# matrix_select_variants knobs [safe_only] — variants whose knob is in the comma list (baseline
+# always kept). With safe_only=1, only variants labelled "safe" (for a drive with data on it).
 matrix_select_variants() {
-  local knobs="$1"
-  matrix_variants | awk -F'\t' -v knobs="$knobs" '
+  local knobs="$1" safe_only="${2:-0}"
+  matrix_variants | awk -F'\t' -v knobs="$knobs" -v safe_only="$safe_only" '
     BEGIN { n = split(knobs, k, ","); for (i = 1; i <= n; i++) want[k[i]] = 1 }
-    $2 == "baseline" || knobs == "" || ($2 in want)'
+    ($2 == "baseline" || knobs == "" || ($2 in want)) && (safe_only != 1 || $3 == "safe")'
 }
 
 # matrix_host_pcores — performance-core count (hw.perflevel0.physicalcpu); fails if not a number.
@@ -163,7 +166,7 @@ matrix_user_home() {
 }
 
 matrix_main() {
-  local disk="" disposable=0 runs=3 knobs="" parallel=4 k10_vcpus="" out=""
+  local disk="" disposable=0 safe_only=0 runs=3 knobs="" parallel=4 k10_vcpus="" out=""
   local repo_root
   repo_root="$(cd -- "$MATRIX_DIR/../.." &>/dev/null && pwd)"
   out="$repo_root/next_ver/perf/throughput.jsonl"
@@ -177,6 +180,7 @@ matrix_main() {
       --k10-vcpus) k10_vcpus="${2-}"; shift 2 || matrix_die "--k10-vcpus needs a value" ;;
       --out) out="${2-}"; shift 2 || matrix_die "--out needs a value" ;;
       --disposable) disposable=1; shift ;;
+      --safe-only) safe_only=1; shift ;;
       -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 0 ;;
       *) matrix_die "unknown argument: $1" ;;
     esac
@@ -186,7 +190,7 @@ matrix_main() {
   [[ -z "$knobs" || "$knobs" =~ ^K[0-9]+(,K[0-9]+)*$ ]] || matrix_die "invalid --knobs (e.g. K1,K6)"
   if ! [[ "$parallel" =~ ^[1-9][0-9]?$ ]] || (( parallel > 16 )); then matrix_die "invalid --parallel (1-16)"; fi
   [[ -z "$k10_vcpus" || "$k10_vcpus" =~ ^[1-9]$ ]] || matrix_die "invalid --k10-vcpus (1-9)"
-  (( disposable )) || matrix_die "refusing to run without --disposable (this remounts the drive repeatedly and tries unsafe settings)"
+  (( disposable || safe_only )) || matrix_die "refusing to run without --disposable (this remounts the drive repeatedly and tries unsafe settings); use --safe-only on a drive with data on it"
   [[ "${NTFSMAC_BENCH_EUID:-$(id -u)}" -eq 0 ]] || matrix_die "run with sudo (every variant mounts, unmounts and purges caches)"
   local user="${SUDO_USER:-}"
   [[ "$user" =~ ^[a-zA-Z0-9_.-]+$ && "$user" != "root" ]] || matrix_die "run via sudo from your own account (SUDO_USER is needed to restore your anylinuxfs settings)"
@@ -210,7 +214,7 @@ matrix_main() {
   local variants count pcores
   pcores="$(matrix_host_pcores)" || matrix_die "cannot read the host's performance-core count"
   k10_vcpus="${k10_vcpus:-${orig_vcpus:-1}}"
-  variants="$(matrix_select_variants "$knobs" | matrix_cap_vcpus "$pcores")"
+  variants="$(matrix_select_variants "$knobs" "$safe_only" | matrix_cap_vcpus "$pcores")"
   count="$(wc -l <<< "$variants" | tr -d ' ')"
   printf 'throughput-matrix: %s variants x %s runs — roughly %s minutes. Direct-mount variants skip the PF/route transaction; keep any VPN off.\n' \
     "$count" "$runs" $(( count * (runs * 4 + 1) )) >&2

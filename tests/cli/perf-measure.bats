@@ -292,3 +292,21 @@ STUB
   [[ "$output" == *"NTFSMAC_PERF_SMALL_COUNT"* ]] || false
   [ ! -e "$STUB_DIR/runs.jsonl" ]
 }
+
+@test "perf-measure: workloads write only inside an existing ntfsmac-bench folder and keep it" {
+  load_functions
+  vol="$STUB_DIR/volume"
+  mkdir -p "$vol/ntfsmac-bench"
+  : > "$vol/user-file"
+  chmod 555 "$vol"
+  export NTFSMAC_PERF_SEQ_MIB=1 NTFSMAC_PERF_SMALL_COUNT=5 NTFSMAC_PERF_PURGE_CMD=true
+  run perf_run_throughput "$vol"
+  status_tp="$status"
+  run perf_run_parallel "$vol" 2
+  status_par="$status"
+  chmod 755 "$vol"
+  [ "$status_tp" -eq 0 ]
+  [ "$status_par" -eq 0 ]
+  [ -d "$vol/ntfsmac-bench" ]
+  [ -z "$(ls -A "$vol/ntfsmac-bench")" ]
+}
