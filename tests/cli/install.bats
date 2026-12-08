@@ -16,6 +16,10 @@ setup() {
   export NTFSMAC_SKIP_ROOT_CHECK=1
   export NTFSMAC_SKIP_RUNTIME_INIT=1
   export NTFSMAC_RUNTIME_HOME_OVERRIDE="$PREFIX_DIR/runtime-home"
+  # install.sh wipes <target home>/.anylinuxfs/alpine-* caches; never let it resolve the real
+  # user's home (via dscl) and delete their live guest cache.
+  export NTFSMAC_TARGET_HOME="$PREFIX_DIR/target-home"
+  mkdir -p "$NTFSMAC_TARGET_HOME"
   EXPECTED_RELEASE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$REPO_ROOT/gui/Info.plist")"
   EXPECTED_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$REPO_ROOT/gui/Info.plist")"
 }
@@ -184,7 +188,17 @@ STUB
   [ -d "$fake_home/.anylinuxfs/alpine-old-123" ]
   [ -d "$fake_home/.anylinuxfs/alpine.preserved-456" ]
 
-  NTFSMAC_TARGET_USER="testuser" NTFSMAC_TARGET_HOME="$fake_home" run "$SCRIPT"
+  # No NFS mount on the stubbed host, whatever the real machine has mounted right now.
+  local stub_dir
+  stub_dir="$(mktemp -d)"
+  cat > "$stub_dir/mount" <<'STUB'
+#!/bin/bash
+[[ "$*" == *"-t nfs"* ]] && exit 0
+exec /sbin/mount "$@"
+STUB
+  chmod +x "$stub_dir/mount"
+  PATH="$stub_dir:$PATH" NTFSMAC_TARGET_USER="testuser" NTFSMAC_TARGET_HOME="$fake_home" run "$SCRIPT"
+  rm -rf "$stub_dir"
   [ "$status" -eq 0 ]
   [ ! -d "$fake_home/.anylinuxfs/alpine-old-123" ]
   [ ! -d "$fake_home/.anylinuxfs/alpine.preserved-456" ]
@@ -235,4 +249,26 @@ STUB
   [ "$status" -eq 0 ]
   [[ "$output" == *"setting up microVM environment and installing Alpine runtime"* ]] || false
   [[ "$output" == *"environment setup complete — Alpine Linux runtime is ready."* ]]
+}
+
+@test "the suite's default setup never wipes caches in the real user's home" {
+  # Regression: without NTFSMAC_TARGET_HOME, install.sh resolved the console user's real home via
+  # dscl and wiped its live ~/.anylinuxfs/alpine-* guest cache whenever no NFS mount was active.
+  local real_home="$PREFIX_DIR/decoy-real-home" stub_dir
+  mkdir -p "$real_home/.anylinuxfs/alpine-9.9.9-000000000000-000000000000"
+  stub_dir="$(mktemp -d)"
+  cat > "$stub_dir/dscl" <<STUB
+#!/bin/bash
+echo "NFSHomeDirectory: $real_home"
+STUB
+  cat > "$stub_dir/mount" <<'STUB'
+#!/bin/bash
+[[ "$*" == *"-t nfs"* ]] && exit 0
+exec /sbin/mount "$@"
+STUB
+  chmod +x "$stub_dir/dscl" "$stub_dir/mount"
+  PATH="$stub_dir:$PATH" run "$SCRIPT"
+  rm -rf "$stub_dir"
+  [ "$status" -eq 0 ]
+  [ -d "$real_home/.anylinuxfs/alpine-9.9.9-000000000000-000000000000" ]
 }
