@@ -202,3 +202,66 @@ STUB
   [[ "$output" == *"small_delete_ms "* ]] || false
   [ "$(ls -A "$vol")" = "user-file" ]
 }
+
+@test "perf-measure: --parallel accepts 1-16 streams only" {
+  run bash "$SCRIPT" --disk disk4s2 --scenario a --parallel 0
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"invalid --parallel"* ]] || false
+  run bash "$SCRIPT" --disk disk4s2 --scenario a --parallel 17
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" --disk disk4s2 --scenario a --parallel "4; true"
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" --disk disk4s2 --scenario a --parallel
+  [ "$status" -eq 2 ]
+}
+
+@test "perf-measure: --parallel refuses a volume with under 3 GiB free" {
+  export NTFSMAC_PERF_DF_OUTPUT=$'Filesystem 1024-blocks Used Available Capacity Mounted on\nx 100 99 1 99% /Volumes/x'
+  run bash "$SCRIPT" --disk disk4s2 --scenario a --parallel 4
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"3 GiB free"* ]] || false
+}
+
+@test "perf-measure: work is split across streams with the remainder on the first ones" {
+  load_functions
+  [ "$(perf_split_counts 5000 4 | tr '\n' ' ')" = "1250 1250 1250 1250 " ]
+  [ "$(perf_split_counts 2048 3 | tr '\n' ' ')" = "683 683 682 " ]
+  [ "$(perf_split_counts 10 1 | tr '\n' ' ')" = "10 " ]
+  [ "$(perf_split_counts 5000 3 | awk '{ s += $1 } END { print s }')" = "5000" ]
+}
+
+@test "perf-measure: aggregate rates are total work over the wall time of all streams" {
+  load_functions
+  # 4 streams x 512 MiB finishing together after 2 s = 1024 MiB/s aggregate
+  [ "$(perf_mib_per_s $((2048 * 1048576)) 2000)" = "1024.0" ]
+  [ "$(perf_files_per_s 5000 2500)" = "2000.0" ]
+  [ "$(perf_files_per_s 5000 0)" = "null" ]
+}
+
+@test "perf-measure: parallel workloads report aggregate metrics, stay in a temp folder and clean up" {
+  load_functions
+  vol="$STUB_DIR/volume"
+  mkdir -p "$vol"
+  : > "$vol/user-file"
+  export NTFSMAC_PERF_SEQ_MIB=4 NTFSMAC_PERF_SMALL_COUNT=10 NTFSMAC_PERF_PURGE_CMD=true
+  run perf_run_parallel "$vol" 3
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"par_streams 3"* ]] || false
+  [[ "$output" == *"par_seq_write_mib_s "* ]] || false
+  [[ "$output" == *"par_seq_read_mib_s "* ]] || false
+  [[ "$output" == *"par_small_write_files_s "* ]] || false
+  [[ "$output" == *"par_small_read_files_s "* ]] || false
+  [ "$(ls -A "$vol")" = "user-file" ]
+}
+
+@test "perf-measure: a failed parallel stream fails the run instead of reporting a rate" {
+  load_functions
+  vol="$STUB_DIR/volume"
+  mkdir -p "$vol"
+  export NTFSMAC_PERF_SEQ_MIB=2 NTFSMAC_PERF_SMALL_COUNT=4 NTFSMAC_PERF_PURGE_CMD=true
+  chmod 0500 "$vol"
+  run perf_run_parallel "$vol" 2
+  chmod 0700 "$vol"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"par_seq_write_mib_s "* ]] || false
+}

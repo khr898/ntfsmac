@@ -39,6 +39,14 @@ deletes it afterwards):
 tests/live/perf-measure.sh --disk disk4s2 --scenario ssd_throughput --duration 10 --throughput --remount
 ```
 
+Concurrent workloads (T18b): `--parallel N` splits the same 2 GiB and 5,000 files over N concurrent
+streams and records aggregate `par_*` rates (total work over the wall time of all streams). Extra
+guest nfsd threads only help concurrent requests, so the vCPU/thread ladder uses both workloads:
+
+```bash
+tests/live/perf-measure.sh --disk disk4s2 --scenario par4 --duration 10 --throughput --parallel 4
+```
+
 Run each scenario twice. The two runs should be within about 10% of each other; note the spread
 in the report if they aren't.
 

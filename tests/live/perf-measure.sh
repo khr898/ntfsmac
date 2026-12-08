@@ -30,10 +30,19 @@ Usage: tests/live/perf-measure.sh --disk diskXsY --scenario NAME [options]
   --duration SECONDS    idle sampling window, 1-3600 (default 120)
   --interval SECONDS    process sampling interval, 1-10 (default 1)
   --throughput          also run the sequential and small-file workloads (needs 3 GiB free)
+  --parallel N          also run N concurrent writers/readers and N concurrent small-file
+                        extracts (2 GiB / N and 5,000 / N each), aggregate rates (1-16)
   --remount             also time `ntfsmac unmount` + `ntfsmac mount` (asks for a password)
   --out FILE            JSON lines file (default next_ver/perf/runs.jsonl)
   -h, --help            this text
 USAGE
+}
+
+# perf_validate_parallel n — exits 2 unless n is 1-16.
+perf_validate_parallel() {
+  if ! [[ "$1" =~ ^[1-9][0-9]?$ ]] || (( $1 > 16 )); then
+    perf_die "invalid --parallel (1-16 streams)"
+  fi
 }
 
 # perf_validate_args disk scenario duration interval — exits 2 on the first bad value.
@@ -188,6 +197,27 @@ perf_mib_per_s() {
   awk -v b="$1" -v ms="$2" 'BEGIN { if (ms <= 0) print "null"; else printf "%.1f\n", (b / 1048576) / (ms / 1000) }'
 }
 
+# perf_files_per_s count elapsed_ms — files per second with one decimal, or null when elapsed is 0.
+perf_files_per_s() {
+  awk -v n="$1" -v ms="$2" 'BEGIN { if (ms <= 0) print "null"; else printf "%.1f\n", n / (ms / 1000) }'
+}
+
+# perf_split_counts total n — n integer shares of total, one per line; the remainder goes one each
+# to the first streams, so the shares always add up to total.
+perf_split_counts() {
+  awk -v total="$1" -v n="$2" 'BEGIN {
+    base = int(total / n); extra = total - base * n
+    for (i = 0; i < n; i++) print base + (i < extra ? 1 : 0)
+  }'
+}
+
+# perf_wait_all pid... — waits for every pid; returns 1 if any of them failed.
+perf_wait_all() {
+  local pid rc=0
+  for pid in "$@"; do wait "$pid" || rc=1; done
+  return "$rc"
+}
+
 perf_purge_cache() {
   # Host page cache must be cold for read tests; `purge` needs root, so this asks for a password.
   if [[ -n "${NTFSMAC_PERF_PURGE_CMD-}" ]]; then
@@ -250,6 +280,79 @@ perf_run_throughput() {
   trap - EXIT
 }
 
+# perf_run_parallel mountpoint n — the same workloads as perf_run_throughput split over n concurrent
+# streams. Rates are aggregate: total work divided by the wall time from the first stream's start
+# to the last stream's end. Any failed stream fails the run (no rate is printed for that phase).
+perf_run_parallel() {
+  local mount_point="$1" n="$2"
+  local seq_mib="${NTFSMAC_PERF_SEQ_MIB:-2048}" small_count="${NTFSMAC_PERF_SMALL_COUNT:-5000}"
+  local work src t0 t1 i share pids=()
+  local seq_shares=() small_shares=()
+  work="$mount_point/.ntfsmac-perf-$(/usr/bin/uuidgen)"
+  src="$(mktemp -d "${TMPDIR:-/tmp}/ntfsmac-perf-src.XXXXXX")"
+  # shellcheck disable=SC2064 # expand now: the paths are fixed for this run
+  trap "rm -rf '$work' '$src'" EXIT
+  mkdir "$work" || { rm -rf "$src"; trap - EXIT; return 1; }
+  # read loops, not mapfile: /bin/bash on macOS is 3.2
+  while read -r share; do seq_shares+=("$share"); done < <(perf_split_counts "$seq_mib" "$n")
+  while read -r share; do small_shares+=("$share"); done < <(perf_split_counts "$small_count" "$n")
+  printf 'par_streams %s\n' "$n"
+
+  t0="$(perf_now_ms)"
+  for ((i = 0; i < n; i++)); do
+    /bin/dd if=/dev/zero of="$work/seq$i.bin" bs=1m count="${seq_shares[i]}" 2>/dev/null &
+    pids+=("$!")
+  done
+  perf_wait_all "${pids[@]}" || return 1
+  /bin/sync
+  t1="$(perf_now_ms)"
+  printf 'par_seq_write_mib_s %s\n' "$(perf_mib_per_s $((seq_mib * 1048576)) $((t1 - t0)))"
+
+  perf_purge_cache
+  pids=()
+  t0="$(perf_now_ms)"
+  for ((i = 0; i < n; i++)); do
+    /bin/dd if="$work/seq$i.bin" of=/dev/null bs=1m 2>/dev/null &
+    pids+=("$!")
+  done
+  perf_wait_all "${pids[@]}" || return 1
+  t1="$(perf_now_ms)"
+  printf 'par_seq_read_mib_s %s\n' "$(perf_mib_per_s $((seq_mib * 1048576)) $((t1 - t0)))"
+  rm -f "$work"/seq*.bin
+
+  # One local source folder per stream, built before the clock starts.
+  /bin/dd if=/dev/urandom of="$src/proto" bs=16k count=1 2>/dev/null
+  for ((i = 0; i < n; i++)); do
+    mkdir "$src/files$i" "$work/small$i"
+    for ((share = 0; share < small_shares[i]; share++)); do cp "$src/proto" "$src/files$i/f$share"; done
+  done
+
+  pids=()
+  t0="$(perf_now_ms)"
+  for ((i = 0; i < n; i++)); do
+    { /usr/bin/tar -C "$src/files$i" -cf - . | /usr/bin/tar -C "$work/small$i" -xf -; } &
+    pids+=("$!")
+  done
+  perf_wait_all "${pids[@]}" || return 1
+  /bin/sync
+  t1="$(perf_now_ms)"
+  printf 'par_small_write_files_s %s\n' "$(perf_files_per_s "$small_count" $((t1 - t0)))"
+
+  perf_purge_cache
+  pids=()
+  t0="$(perf_now_ms)"
+  for ((i = 0; i < n; i++)); do
+    /usr/bin/tar -C "$work/small$i" -cf - . > /dev/null &
+    pids+=("$!")
+  done
+  perf_wait_all "${pids[@]}" || return 1
+  t1="$(perf_now_ms)"
+  printf 'par_small_read_files_s %s\n' "$(perf_files_per_s "$small_count" $((t1 - t0)))"
+
+  rm -rf "$work" "$src"
+  trap - EXIT
+}
+
 # perf_remount disk — prints "unmount_ms N" and "mount_ms N"; returns 1 if either step fails.
 perf_remount() {
   local disk="$1" ntfsmac_bin="${NTFSMAC_PERF_NTFSMAC_BIN:-ntfsmac}" t0 t1
@@ -307,7 +410,7 @@ perf_summary() {
 }
 
 perf_main() {
-  local disk="" scenario="" duration=120 interval=1 throughput=0 remount=0 out=""
+  local disk="" scenario="" duration=120 interval=1 throughput=0 remount=0 parallel=0 out=""
   local repo_root
   repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." &>/dev/null && pwd)"
   out="$repo_root/next_ver/perf/runs.jsonl"
@@ -320,6 +423,8 @@ perf_main() {
       --interval) interval="${2-}"; shift 2 || perf_die "--interval needs a value" ;;
       --out) out="${2-}"; shift 2 || perf_die "--out needs a value" ;;
       --throughput) throughput=1; shift ;;
+      --parallel) parallel="${2-}"; shift 2 || perf_die "--parallel needs a value"
+        perf_validate_parallel "$parallel" ;;
       --remount) remount=1; shift ;;
       -h|--help) perf_usage; exit 0 ;;
       *) perf_usage >&2; perf_die "unknown argument: $1" ;;
@@ -332,10 +437,10 @@ perf_main() {
 
   local mount_point
   mount_point="$(perf_find_mountpoint "$disk")" || perf_die "$disk is not mounted by ntfsmac over NFS"
-  if (( throughput )); then
+  if (( throughput || parallel )); then
     local free_kib
     free_kib="$(perf_free_kib "$mount_point")"
-    (( free_kib >= PERF_MIN_FREE_KIB )) || perf_die "need at least 3 GiB free on the volume for --throughput"
+    (( free_kib >= PERF_MIN_FREE_KIB )) || perf_die "need at least 3 GiB free on the volume for --throughput/--parallel"
   fi
 
   # shellcheck source=../../cli/lib/version.sh
@@ -362,6 +467,13 @@ perf_main() {
     metrics+="$(perf_run_throughput "$mount_point")"$'\n'
     fp="$(perf_footprint_kib "$anylinuxfs_pid")"
     [[ -n "$fp" ]] && metrics+="footprint_after_io_kib $fp"$'\n'
+  fi
+  if (( parallel )); then
+    local par
+    par="$(perf_run_parallel "$mount_point" "$parallel")" || perf_die "a parallel stream failed" 1
+    metrics+="$par"$'\n'
+    fp="$(perf_footprint_kib "$anylinuxfs_pid")"
+    [[ -n "$fp" ]] && metrics+="footprint_after_par_kib $fp"$'\n'
   fi
   if (( remount )); then
     metrics+="$(perf_remount "$disk")"$'\n' || perf_die "remount failed" 1
