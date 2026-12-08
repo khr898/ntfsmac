@@ -118,7 +118,7 @@ run_anylinuxfs_mount() {
   runtime_home="$(runtime_alpine_resolve_home)"
   runtime_alpine_prepare_cache "$runtime_home" || return 1
   # ntfsmac's default VM size (T17); never overrides a user's own [krun] values, never blocks.
-  vm_sizing_apply "$runtime_home" "$ANYLINUXFS_BIN" || true
+  vm_sizing_apply "$(runtime_alpine_profile_dir "$runtime_home")" "$ANYLINUXFS_BIN" || true
 
   # Auto-eject: if macOS already auto-mounted this partition with its own (read-only) NTFS
   # driver, the raw block device is held and anylinuxfs/ntfs-3g can't probe it ("Insufficient

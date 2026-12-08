@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # tests/cli/uninstall.bats — full CLI + vendored-dependency removal, no leftovers.
 # Stubs mount/launchctl/id (via PATH) and points HOME/NTFSMAC_PREFIX/NTFSMAC_HELPER_* at a
-# scratch dir so nothing under this system's real /Library or ~/.anylinuxfs is ever touched.
+# scratch dir so nothing under this system's real /Library or home folders is ever touched.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
@@ -16,9 +16,15 @@ setup() {
   export HOME="$SCRATCH/home"
   export NTFSMAC_HELPER_PLIST="$SCRATCH/LaunchDaemons/com.khr898.ntfsmac.helper.plist"
   export NTFSMAC_HELPER_BIN="$SCRATCH/PrivilegedHelperTools/com.khr898.ntfsmac.helper"
-  mkdir -p "$NTFSMAC_PREFIX/bin" "$NTFSMAC_PREFIX/libexec/ntfsmac/lib" "$HOME/.anylinuxfs" "$HOME/Library/Logs"
+  PROFILE="$HOME/Library/Application Support/ntfsmac-cli"
+  LOGS="$HOME/Library/Logs/ntfsmac-cli"
+  mkdir -p "$NTFSMAC_PREFIX/bin" "$NTFSMAC_PREFIX/libexec/ntfsmac/lib" "$HOME/.anylinuxfs" "$HOME/Library/Logs" \
+    "$PROFILE/alpine-3.23.5-d858bb544263-8aa9ccd6504e-g3e946101/rootfs" "$LOGS" \
+    "$HOME/Library/Application Support/ntfsmac-app" "$HOME/Library/Logs/ntfsmac-app"
   touch "$NTFSMAC_PREFIX/bin/anylinuxfs" "$NTFSMAC_PREFIX/bin/ntfsmac"
-  touch "$HOME/.anylinuxfs/config.toml"
+  touch "$HOME/.anylinuxfs/config.toml" "$PROFILE/config.toml" "$LOGS/anylinuxfs-abc.log"
+  # Nothing from the standalone anylinuxfs formula on this test "Mac".
+  export NTFSMAC_UPSTREAM_ANYLINUXFS_CELLARS="$SCRATCH/no-such-cellar"
   touch "$HOME/Library/Logs/anylinuxfs-abc12345.log" "$HOME/Library/Logs/anylinuxfs_kernel-abc12345.log"
   touch "$HOME/Library/Logs/some-other-app.log"
 
@@ -50,16 +56,47 @@ teardown() {
   [ ! -d "$NTFSMAC_PREFIX" ]
 }
 
-@test "removes ~/.anylinuxfs (rootfs cache + config) by default" {
+@test "removes the CLI's guest + settings folder and its log folder by default" {
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [ ! -d "$HOME/.anylinuxfs" ]
+  [ ! -e "$PROFILE" ]
+  [ ! -e "$LOGS" ]
 }
 
-@test "--keep-cache leaves ~/.anylinuxfs in place" {
+@test "never touches the GUI's own guest, settings or logs (D8)" {
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ -d "$HOME/Library/Application Support/ntfsmac-app" ]
+  [ -d "$HOME/Library/Logs/ntfsmac-app" ]
+}
+
+@test "--keep-cache keeps the guest + settings folder" {
   run "$SCRIPT" --keep-cache
   [ "$status" -eq 0 ]
-  [ -d "$HOME/.anylinuxfs" ]
+  [ -f "$PROFILE/config.toml" ]
+}
+
+@test "removes the old ~/.anylinuxfs when it only holds ntfsmac's files" {
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ ! -e "$HOME/.anylinuxfs" ]
+}
+
+@test "leaves files in ~/.anylinuxfs that ntfsmac did not create" {
+  touch "$HOME/.anylinuxfs/someone-elses-file"
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ -f "$HOME/.anylinuxfs/someone-elses-file" ]
+  [ ! -e "$HOME/.anylinuxfs/config.toml" ]
+}
+
+@test "keeps the shared legacy files while the standalone anylinuxfs formula is installed" {
+  mkdir -p "$SCRATCH/cellar"
+  export NTFSMAC_UPSTREAM_ANYLINUXFS_CELLARS="$SCRATCH/cellar"
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ -f "$HOME/.anylinuxfs/config.toml" ]
+  [ -f "$HOME/Library/Logs/anylinuxfs-abc12345.log" ]
 }
 
 @test "removes only anylinuxfs-prefixed logs, never other apps' logs" {
@@ -171,6 +208,7 @@ STUB
   run "$SCRIPT"
   [ "$status" -eq 0 ]
   [ ! -d "$real_home/.anylinuxfs" ]
+  [ ! -e "$real_home/Library/Application Support/ntfsmac-cli" ]
 }
 
 @test "refuses to run against a suspicious (unset-like) prefix" {

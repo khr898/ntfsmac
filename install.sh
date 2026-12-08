@@ -263,6 +263,12 @@ resolve_target_home() {
   cd ~ 2>/dev/null && pwd || echo "/var/root"
 }
 
+# This install's own state folders (T16c/D8): guest + settings, and logs. Kept in step with
+# cli/lib/runtime-alpine.sh's runtime_alpine_profile_dir / runtime_alpine_log_dir.
+INSTALL_PRODUCT_DIR="ntfsmac-cli"
+install_profile_dir() { printf '%s/Library/Application Support/%s\n' "$1" "$INSTALL_PRODUCT_DIR"; }
+install_log_dir() { printf '%s/Library/Logs/%s\n' "$1" "$INSTALL_PRODUCT_DIR"; }
+
 wipe_anylinuxfs_store() {
   local target_home="${1:-}"
   if grep -q . < <(mount -t nfs 2>/dev/null); then
@@ -272,6 +278,13 @@ wipe_anylinuxfs_store() {
 
   if [[ -n "$target_home" && -d "$target_home/.anylinuxfs" ]]; then
     rm -rf "$target_home"/.anylinuxfs/alpine-* "$target_home"/.anylinuxfs/*.preserved-* 2>/dev/null || true
+  fi
+  local profile
+  if [[ -n "$target_home" ]]; then
+    profile="$(install_profile_dir "$target_home")"
+    if [[ -d "$profile" && ! -L "$profile" ]]; then
+      rm -rf "$profile"/alpine-* 2>/dev/null || true
+    fi
   fi
 
   if [[ -d "/var/root/.anylinuxfs" ]]; then
@@ -339,7 +352,8 @@ save_proxy_to_config() {
     return 1
   fi
 
-  local conf_dir="$target_home/.anylinuxfs"
+  local conf_dir
+  conf_dir="$(install_profile_dir "$target_home")"
   if install_is_root && [[ -n "$target_user" && "$target_user" != "root" ]]; then
     sudo -u "$target_user" /bin/bash -c "$(declare -f _write_proxy_config); _write_proxy_config \"\$1\" \"\$2\"" \
       _ "$conf_dir" "$proxy_url"
@@ -363,8 +377,11 @@ setup_alpine_environment() {
   target_uid="$(id -u "$target_user" 2>/dev/null || echo "501")"
   target_gid="$(id -g "$target_user" 2>/dev/null || echo "20")"
 
+  local profile_dir log_dir
+  profile_dir="$(install_profile_dir "$target_home")"
+  log_dir="$(install_log_dir "$target_home")"
   if [[ -z "$target_proxy" ]]; then
-    if [[ -f "$target_home/.anylinuxfs/config.toml" ]]; then
+    if [[ -f "$profile_dir/config.toml" ]]; then
       target_proxy="$(awk -F'=' '
         /^\[network\]/ { in_net=1; in_alp=0; next }
         /^\[alpine\]/ { in_alp=1; in_net=0; next }
@@ -375,7 +392,7 @@ setup_alpine_environment() {
           print val
           exit
         }
-      ' "$target_home/.anylinuxfs/config.toml" 2>/dev/null || true)"
+      ' "$profile_dir/config.toml" 2>/dev/null || true)"
     fi
   fi
   if [[ -z "$target_proxy" ]]; then
@@ -387,6 +404,8 @@ setup_alpine_environment() {
     if [[ $EUID -eq 0 && "$target_user" != "root" ]]; then
       sudo -u "$target_user" \
         HOME="$target_home" \
+        NTFSMAC_PROFILE_DIR="$profile_dir" \
+        NTFSMAC_LOG_DIR="$log_dir" \
         HTTP_PROXY="${target_proxy:-${HTTP_PROXY:-}}" \
         HTTPS_PROXY="${target_proxy:-${HTTPS_PROXY:-}}" \
         http_proxy="${target_proxy:-${http_proxy:-}}" \
@@ -401,6 +420,8 @@ setup_alpine_environment() {
       SUDO_UID="$target_uid" \
       SUDO_GID="$target_gid" \
       HOME="$target_home" \
+      NTFSMAC_PROFILE_DIR="$profile_dir" \
+      NTFSMAC_LOG_DIR="$log_dir" \
       HTTP_PROXY="${target_proxy:-${HTTP_PROXY:-}}" \
       HTTPS_PROXY="${target_proxy:-${HTTPS_PROXY:-}}" \
       http_proxy="${target_proxy:-${http_proxy:-}}" \
@@ -413,7 +434,7 @@ setup_alpine_environment() {
     fi
   fi
 
-  # No `chown -R` of ~/.anylinuxfs here (audit F2): that tree is user-writable, and macOS lets a
+  # No `chown -R` of the profile folder here (audit F2): that tree is user-writable, and macOS lets a
   # user hardlink root-owned files into it, so a root recursive chown would hand those files to
   # the user. `anylinuxfs init` above already runs as the target user, so its output is theirs.
 

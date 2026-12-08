@@ -109,6 +109,7 @@ cmd_unmount() {
   # Bounded + heartbeated (NTFSMAC_UNMOUNT_TIMEOUT, default 60s): unmount should be fast, but a
   # wedged guest VM/NFS server must never leave the user staring at a silent blocked terminal.
   # outfile "-": anylinuxfs's own live output stays visible in real time, not buffered.
+  use_product_dirs_for_anylinuxfs || return 1
   if ! run_with_progress "${NTFSMAC_UNMOUNT_TIMEOUT:-60}" 10 "unmount" - "$ANYLINUXFS_BIN" unmount "$arg"; then
     echo "unmount: failed to unmount $target" >&2
     return 1

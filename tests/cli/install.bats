@@ -184,7 +184,9 @@ STUB
 
 @test "wipe_anylinuxfs_store removes stale alpine caches in target home" {
   local fake_home="$PREFIX_DIR/fakeuser_home"
-  mkdir -p "$fake_home/.anylinuxfs/alpine-old-123" "$fake_home/.anylinuxfs/alpine.preserved-456"
+  mkdir -p "$fake_home/.anylinuxfs/alpine-old-123" "$fake_home/.anylinuxfs/alpine.preserved-456" \
+    "$fake_home/Library/Application Support/ntfsmac-cli/alpine-old-789"
+  touch "$fake_home/Library/Application Support/ntfsmac-cli/config.toml"
   [ -d "$fake_home/.anylinuxfs/alpine-old-123" ]
   [ -d "$fake_home/.anylinuxfs/alpine.preserved-456" ]
 
@@ -202,6 +204,8 @@ STUB
   [ "$status" -eq 0 ]
   [ ! -d "$fake_home/.anylinuxfs/alpine-old-123" ]
   [ ! -d "$fake_home/.anylinuxfs/alpine.preserved-456" ]
+  [ ! -d "$fake_home/Library/Application Support/ntfsmac-cli/alpine-old-789" ]
+  [ -f "$fake_home/Library/Application Support/ntfsmac-cli/config.toml" ]
 }
 
 @test "wipe_anylinuxfs_store refuses to wipe cache when NFS mount is active" {

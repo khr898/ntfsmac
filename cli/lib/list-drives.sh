@@ -50,6 +50,14 @@ load_runtime_alpine_contract_for_list() {
   runtime_alpine_load || return 1
 }
 
+# use_product_dirs_for_anylinuxfs — points every anylinuxfs started afterwards at this product's
+# own profile and log folders (runtime-alpine.sh, T16c/D8) instead of ~/.anylinuxfs. Fails when
+# the folders can't be set up, so anylinuxfs never falls back to the shared legacy location.
+use_product_dirs_for_anylinuxfs() {
+  load_runtime_alpine_contract_for_list || return 1
+  runtime_alpine_use_dirs "$(runtime_alpine_resolve_home)"
+}
+
 # list_mountable_drives — prints one tab-separated "ident<TAB>label<TAB>size<TAB>fstype" line
 # per compatible partition. Whole-disk/header rows never end in a diskNsM token so they're
 # naturally excluded by the trailing-identifier match, same reasoning as the Swift parser.
@@ -81,6 +89,7 @@ list_mountable_drives() {
       timeout="${NTFSMAC_MOUNT_TIMEOUT:-240}"
       label="mount: setting up runtime & listing drives"
     fi
+    runtime_alpine_use_dirs "$runtime_home" || return 1
   else
     runtime_home="${NTFSMAC_RUNTIME_HOME_OVERRIDE-${HOME:-}}"
     if [[ -z "$runtime_home" ]]; then

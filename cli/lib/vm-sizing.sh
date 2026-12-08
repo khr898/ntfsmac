@@ -2,11 +2,12 @@
 # cli/lib/vm-sizing.sh — ntfsmac's default microVM size (next_ver T17, maintainer decision D4).
 #
 # anylinuxfs has no per-mount vCPU/RAM flag: the only lever is the user's persistent
-# `[krun] num_vcpus` / `ram_size_mib` in ~/.anylinuxfs/config.toml, set with `anylinuxfs config`.
+# `[krun] num_vcpus` / `ram_size_mib` in the product's config.toml (its profile folder, see
+# runtime-alpine.sh), set with `anylinuxfs config`.
 # ntfsmac applies its default without ever overriding a value the user chose:
 #   - key absent              → it already means the upstream default; written only when ntfsmac's
 #                               default differs from upstream's
-#   - key equals what ntfsmac  → ntfsmac owns it (recorded in .anylinuxfs/ntfsmac-vm-sizing) and
+#   - key equals what ntfsmac  → ntfsmac owns it (recorded in <profile>/ntfsmac-vm-sizing) and
 #     wrote last                 may move it to a new ntfsmac default
 #   - anything else           → the user's value; left alone
 # LUKS/BitLocker mounts are raised to anylinuxfs's own 2560 MiB floor upstream; not handled here.
@@ -45,23 +46,22 @@ vm_sizing_read_krun() {
     }' "$1"
 }
 
-# vm_sizing_describe <home> — "N vCPU, M MiB" as anylinuxfs will use it (unset keys = upstream).
+# vm_sizing_describe <profile_dir> — "N vCPU, M MiB" as anylinuxfs will use it (unset keys = upstream).
 vm_sizing_describe() {
-  local config="$1/.anylinuxfs/config.toml" vcpus ram
+  local config="$1/config.toml" vcpus ram
   vcpus="$(vm_sizing_read_krun "$config" num_vcpus)"
   ram="$(vm_sizing_read_krun "$config" ram_size_mib)"
   printf '%s vCPU, %s MiB\n' "${vcpus:-$NTFSMAC_VM_UPSTREAM_VCPUS}" "${ram:-$NTFSMAC_VM_UPSTREAM_RAM_MIB}"
 }
 
-# _vm_sizing_user_step <home> <anylinuxfs> <vcpus> <ram> <up_vcpus> <up_ram> — self-contained (runs
-# under `sudo -u <owner> bash -c "$(declare -f ...)"` when called as root), so every read and write
-# in the user's home happens as that user. Refuses symlinks; the marker is replaced atomically.
+# _vm_sizing_user_step <profile_dir> <anylinuxfs> <vcpus> <ram> <up_vcpus> <up_ram> — self-contained
+# (runs under `sudo -u <owner> bash -c "$(declare -f ...)"` when called as root), so every read and
+# write in the user's home happens as that user. Refuses symlinks; the marker is replaced atomically.
 _vm_sizing_user_step() {
-  local home="$1" anylinuxfs="$2" want_vcpus="$3" want_ram="$4" up_vcpus="$5" up_ram="$6"
-  local dir="$home/.anylinuxfs"
+  local dir="$1" anylinuxfs="$2" want_vcpus="$3" want_ram="$4" up_vcpus="$5" up_ram="$6"
   local config="$dir/config.toml" marker="$dir/ntfsmac-vm-sizing"
   if [[ -L "$dir" || -L "$config" || -L "$marker" ]]; then
-    echo "mount: not adjusting VM size — a symlink is in ~/.anylinuxfs" >&2
+    echo "mount: not adjusting VM size — a symlink is in the ntfsmac settings folder" >&2
     return 1
   fi
 
@@ -88,7 +88,7 @@ _vm_sizing_user_step() {
   fi
   [[ ${#args[@]} -gt 0 ]] || return 0
 
-  HOME="$home" "$anylinuxfs" config "${args[@]}" >/dev/null || return 1
+  NTFSMAC_PROFILE_DIR="$dir" "$anylinuxfs" config "${args[@]}" >/dev/null || return 1
   local tmp
   tmp="$(mktemp "$dir/ntfsmac-vm-sizing.XXXXXX")" || return 1
   {
@@ -97,18 +97,19 @@ _vm_sizing_user_step() {
   } > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$marker" || { rm -f "$tmp"; return 1; }
 }
 
-# vm_sizing_apply <runtime_home> <anylinuxfs_bin> — best effort: a failure leaves the user's
-# settings (or the upstream defaults) in place, it never blocks a mount.
+# vm_sizing_apply <profile_dir> <anylinuxfs_bin> — best effort: a failure leaves the user's
+# settings (or the upstream defaults) in place, it never blocks a mount. The profile folder must
+# already exist (runtime_alpine_use_dirs creates it, owned by the user).
 vm_sizing_apply() {
-  local home="$1" anylinuxfs="$2"
+  local dir="$1" anylinuxfs="$2"
   [[ "$NTFSMAC_VM_DEFAULT_VCPUS" =~ ^[1-9][0-9]?$ && "$NTFSMAC_VM_DEFAULT_RAM_MIB" =~ ^[1-9][0-9]{2,5}$ ]] || return 1
-  [[ -n "$home" && -d "$home" && -x "$anylinuxfs" ]] || return 1
-  local -a step_args=("$home" "$anylinuxfs" "$NTFSMAC_VM_DEFAULT_VCPUS" "$NTFSMAC_VM_DEFAULT_RAM_MIB" \
+  [[ -n "$dir" && -d "$dir" && ! -L "$dir" && -x "$anylinuxfs" ]] || return 1
+  local -a step_args=("$dir" "$anylinuxfs" "$NTFSMAC_VM_DEFAULT_VCPUS" "$NTFSMAC_VM_DEFAULT_RAM_MIB" \
     "$NTFSMAC_VM_UPSTREAM_VCPUS" "$NTFSMAC_VM_UPSTREAM_RAM_MIB")
   local euid="${NTFSMAC_TEST_EUID:-${EUID:-$(id -u)}}"
   if [[ "$euid" -eq 0 ]]; then
     local owner
-    owner="$(stat -f %Su "$home" 2>/dev/null || true)"
+    owner="$(stat -f %Su "$dir" 2>/dev/null || true)"
     [[ "$owner" =~ ^[a-zA-Z0-9_.-]+$ && "$owner" != "root" ]] || return 1
     sudo -u "$owner" /bin/bash -c \
       "$(declare -f vm_sizing_decide vm_sizing_read_krun _vm_sizing_user_step); _vm_sizing_user_step \"\$@\"" \

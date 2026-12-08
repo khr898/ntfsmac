@@ -11,7 +11,7 @@ setup() {
   export PATH_SYMLINK="$FIXTURE_DIR/symlink/ntfsmac"
   export NTFSMAC_DISABLE_SYSTEM_PROXY=1
 
-  mkdir -p "$FIXTURE_DIR/userhome/.anylinuxfs" "$FIXTURE_DIR/prefix/bin" "$FIXTURE_DIR/prefix/libexec" "$FIXTURE_DIR/symlink"
+  mkdir -p "$FIXTURE_DIR/userhome/Library/Application Support/ntfsmac-cli" "$FIXTURE_DIR/prefix/bin" "$FIXTURE_DIR/prefix/libexec" "$FIXTURE_DIR/symlink"
 }
 
 teardown() {
@@ -22,7 +22,7 @@ teardown() {
   # shellcheck source=../../cli/lib/runtime-alpine.sh
   source "$REPO_ROOT/cli/lib/runtime-alpine.sh"
 
-  cat <<'EOF' > "$FIXTURE_DIR/userhome/.anylinuxfs/config.toml"
+  cat <<'EOF' > "$FIXTURE_DIR/userhome/Library/Application Support/ntfsmac-cli/config.toml"
 [network]
 helper = "vmnet"
 proxy = "http://127.0.0.1:7890"
@@ -40,7 +40,7 @@ EOF
   # shellcheck source=../../cli/lib/runtime-alpine.sh
   source "$REPO_ROOT/cli/lib/runtime-alpine.sh"
 
-  cat <<'EOF' > "$FIXTURE_DIR/userhome/.anylinuxfs/config.toml"
+  cat <<'EOF' > "$FIXTURE_DIR/userhome/Library/Application Support/ntfsmac-cli/config.toml"
 [alpine]
 custom_packages = ["git"]
 proxy = "http://10.0.0.5:8080"
@@ -68,7 +68,7 @@ EOF
   # shellcheck source=../../cli/lib/runtime-alpine.sh
   source "$REPO_ROOT/cli/lib/runtime-alpine.sh"
 
-  cat <<'EOF' > "$FIXTURE_DIR/userhome/.anylinuxfs/config.toml"
+  cat <<'EOF' > "$FIXTURE_DIR/userhome/Library/Application Support/ntfsmac-cli/config.toml"
 [network]
 proxy = "http://config.proxy:7890"
 EOF
@@ -100,13 +100,13 @@ EOF
   run bash "$REPO_ROOT/install.sh" --no-path-link --proxy http://127.0.0.1:8888
   [ "$status" -eq 0 ]
 
-  [ -f "$FIXTURE_DIR/userhome/.anylinuxfs/config.toml" ]
-  run grep -E 'proxy[[:space:]]*=[[:space:]]*"http://127.0.0.1:8888"' "$FIXTURE_DIR/userhome/.anylinuxfs/config.toml"
+  [ -f "$FIXTURE_DIR/userhome/Library/Application Support/ntfsmac-cli/config.toml" ]
+  run grep -E 'proxy[[:space:]]*=[[:space:]]*"http://127.0.0.1:8888"' "$FIXTURE_DIR/userhome/Library/Application Support/ntfsmac-cli/config.toml"
   [ "$status" -eq 0 ]
 }
 
 @test "diagnose reports network proxy state from config.toml" {
-  cat <<'EOF' > "$FIXTURE_DIR/userhome/.anylinuxfs/config.toml"
+  cat <<'EOF' > "$FIXTURE_DIR/userhome/Library/Application Support/ntfsmac-cli/config.toml"
 [network]
 proxy = "http://testuser:password123@127.0.0.1:9090"
 EOF
@@ -161,7 +161,7 @@ EOF
   export NTFSMAC_PATH_SYMLINK="$PATH_SYMLINK"
   export NTFSMAC_TARGET_HOME="$FIXTURE_DIR/userhome"
 
-  cat <<'EOF' > "$FIXTURE_DIR/userhome/.anylinuxfs/config.toml"
+  cat <<'EOF' > "$FIXTURE_DIR/userhome/Library/Application Support/ntfsmac-cli/config.toml"
 [network]
 helper = "vmnet"
 proxy = "http://old-proxy:8080"
@@ -173,7 +173,7 @@ EOF
   run bash "$REPO_ROOT/install.sh" --no-path-link --proxy http://new-proxy:9090
   [ "$status" -eq 0 ]
 
-  run cat "$FIXTURE_DIR/userhome/.anylinuxfs/config.toml"
+  run cat "$FIXTURE_DIR/userhome/Library/Application Support/ntfsmac-cli/config.toml"
   [ "$status" -eq 0 ]
   [[ "$output" == *'proxy = "http://new-proxy:9090"'* ]] || false
   [[ "$output" != *"old-proxy"* ]] || false
@@ -181,7 +181,7 @@ EOF
 }
 
 @test "diagnose terminal output reports proxy when configured" {
-  cat <<'EOF' > "$FIXTURE_DIR/userhome/.anylinuxfs/config.toml"
+  cat <<'EOF' > "$FIXTURE_DIR/userhome/Library/Application Support/ntfsmac-cli/config.toml"
 [network]
 proxy = "http://myproxy.local:7890"
 EOF
@@ -192,7 +192,7 @@ EOF
 }
 
 @test "diagnose terminal output reports direct connection when no proxy configured" {
-  rm -f "$FIXTURE_DIR/userhome/.anylinuxfs/config.toml"
+  rm -f "$FIXTURE_DIR/userhome/Library/Application Support/ntfsmac-cli/config.toml"
 
   run bash "$REPO_ROOT/cli/commands/diagnose.sh"
   [ "$status" -eq 1 ]

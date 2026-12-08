@@ -9,7 +9,7 @@ setup() {
   SCRIPT="$REPO_ROOT/install.sh"
   FIXTURE_DIR="$(mktemp -d)"
   FAKE_HOME="$FIXTURE_DIR/home"
-  mkdir -p "$FAKE_HOME/.anylinuxfs"
+  mkdir -p "$FAKE_HOME/Library/Application Support/ntfsmac-cli"
   STUB_DIR="$FIXTURE_DIR/stubs"
   mkdir -p "$STUB_DIR"
   CHOWN_LOG="$FIXTURE_DIR/chown.log"
@@ -30,9 +30,9 @@ run_install_fn() {
   run bash -c 'source "$1"; shift; "$@"' _ "$SCRIPT" "$@"
 }
 
-# --- F2: root must never recursively chown the user's ~/.anylinuxfs --------------------------
+# --- F2: root must never recursively chown the user's profile folder ---------------------------
 
-@test "F2: setup_alpine_environment never chowns the user's .anylinuxfs" {
+@test "F2: setup_alpine_environment never chowns the user's profile folder" {
   local stub_bin="$STUB_DIR/anylinuxfs"
   printf '#!/bin/bash\nexit 0\n' > "$stub_bin"
   chmod +x "$stub_bin"
@@ -73,18 +73,18 @@ run_install_fn() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"invalid proxy URL"* ]]
   [ ! -e "$FIXTURE_DIR/prefix" ]
-  [ ! -e "$FAKE_HOME/.anylinuxfs/config.toml" ]
+  [ ! -e "$FAKE_HOME/Library/Application Support/ntfsmac-cli/config.toml" ]
 }
 
 @test "F3: save_proxy_to_config writes a new config" {
   run_install_fn save_proxy_to_config "$FAKE_HOME" "http://127.0.0.1:8888"
   [ "$status" -eq 0 ]
-  run cat "$FAKE_HOME/.anylinuxfs/config.toml"
+  run cat "$FAKE_HOME/Library/Application Support/ntfsmac-cli/config.toml"
   [[ "$output" == *'proxy = "http://127.0.0.1:8888"'* ]]
 }
 
 @test "F3: save_proxy_to_config replaces proxy and keeps other settings" {
-  cat > "$FAKE_HOME/.anylinuxfs/config.toml" <<'EOF'
+  cat > "$FAKE_HOME/Library/Application Support/ntfsmac-cli/config.toml" <<'EOF'
 [network]
 helper = "vmnet"
 proxy = "http://old:1"
@@ -95,7 +95,7 @@ custom_packages = ["htop"]
 EOF
   run_install_fn save_proxy_to_config "$FAKE_HOME" "http://new:9"
   [ "$status" -eq 0 ]
-  run cat "$FAKE_HOME/.anylinuxfs/config.toml"
+  run cat "$FAKE_HOME/Library/Application Support/ntfsmac-cli/config.toml"
   [[ "$output" == *'proxy = "http://new:9"'* ]]
   [[ "$output" != *"old:1"* ]]
   [[ "$output" == *'helper = "vmnet"'* ]]
@@ -104,28 +104,28 @@ EOF
 }
 
 @test "F3: save_proxy_to_config adds proxy under an existing [network] without one" {
-  printf '[network]\nhelper = "vmnet"\n' > "$FAKE_HOME/.anylinuxfs/config.toml"
+  printf '[network]\nhelper = "vmnet"\n' > "$FAKE_HOME/Library/Application Support/ntfsmac-cli/config.toml"
   run_install_fn save_proxy_to_config "$FAKE_HOME" "http://p:1"
   [ "$status" -eq 0 ]
-  run cat "$FAKE_HOME/.anylinuxfs/config.toml"
+  run cat "$FAKE_HOME/Library/Application Support/ntfsmac-cli/config.toml"
   [ "$output" = $'[network]\nproxy = "http://p:1"\nhelper = "vmnet"' ]
 }
 
 @test "F3: save_proxy_to_config refuses a symlinked config.toml" {
   local victim="$FIXTURE_DIR/victim"
   echo "original" > "$victim"
-  ln -s "$victim" "$FAKE_HOME/.anylinuxfs/config.toml"
+  ln -s "$victim" "$FAKE_HOME/Library/Application Support/ntfsmac-cli/config.toml"
   run_install_fn save_proxy_to_config "$FAKE_HOME" "http://p:1"
   [ "$status" -ne 0 ]
   [[ "$output" == *"symlink"* ]]
   [ "$(cat "$victim")" = "original" ]
 }
 
-@test "F3: save_proxy_to_config refuses a symlinked .anylinuxfs directory" {
+@test "F3: save_proxy_to_config refuses a symlinked profile directory" {
   local elsewhere="$FIXTURE_DIR/elsewhere"
   mkdir -p "$elsewhere"
-  rm -rf "$FAKE_HOME/.anylinuxfs"
-  ln -s "$elsewhere" "$FAKE_HOME/.anylinuxfs"
+  rm -rf "$FAKE_HOME/Library/Application Support/ntfsmac-cli"
+  ln -s "$elsewhere" "$FAKE_HOME/Library/Application Support/ntfsmac-cli"
   run_install_fn save_proxy_to_config "$FAKE_HOME" "http://p:1"
   [ "$status" -ne 0 ]
   [ ! -e "$elsewhere/config.toml" ]
@@ -145,7 +145,7 @@ STUB
   [ "$status" -eq 0 ]
   run cat "$sudo_log"
   [ "$output" = "sudo -u someuser" ]
-  run cat "$FAKE_HOME/.anylinuxfs/config.toml"
+  run cat "$FAKE_HOME/Library/Application Support/ntfsmac-cli/config.toml"
   [[ "$output" == *'proxy = "http://p:1"'* ]]
   [ ! -s "$CHOWN_LOG" ]
 }

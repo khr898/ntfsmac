@@ -198,6 +198,7 @@ cmd_mount() {
   # before starting the VM when the GUI supplied no credential.
   if [[ -n "$credential_required_error" && -z "$recovery_key_stdin" && -n "$ANYLINUXFS_BIN" ]]; then
     local probe_output="" probe_tmp=""
+    use_product_dirs_for_anylinuxfs || return 1
     probe_tmp="$(mktemp)" || return 1
     trap 'rm -f -- "$probe_tmp"; trap - INT; kill -INT $$' INT
     trap 'rm -f -- "$probe_tmp"; trap - TERM; kill -TERM $$' TERM
@@ -251,6 +252,7 @@ cmd_mount() {
       is_bitlocker=1
     elif [[ -n "$ANYLINUXFS_BIN" ]]; then
       local probe_tmp
+      use_product_dirs_for_anylinuxfs || return 1
       probe_tmp="$(mktemp)" || return 1
       trap 'rm -f -- "$probe_tmp"; trap - INT; kill -INT $$' INT
       trap 'rm -f -- "$probe_tmp"; trap - TERM; kill -TERM $$' TERM

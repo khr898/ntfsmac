@@ -36,6 +36,7 @@ STUB
   export NTFSMAC_SECURITY_STATE_DIR="$STUB_DIR/security-state"
   export HOME="$STUB_DIR/home"
   mkdir -p "$HOME/.anylinuxfs/alpine"
+  export NTFSMAC_UPSTREAM_ANYLINUXFS_CELLARS="$STUB_DIR/no-such-cellar"
   # Every other test in this file stubs anylinuxfs's exit code directly and isn't testing the
   # independent post-mount NFS-presence check — this repo's real `mount` table is out of scope
   # for those. The two dedicated tests for that check below unset this and stub `mount` too.

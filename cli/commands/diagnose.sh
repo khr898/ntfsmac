@@ -195,8 +195,8 @@ inspect_alpine_installation() {
 
   # Refuse symlinked cache roots: diagnostics are read-only and must not follow an attacker-chosen
   # path merely to collect a version. Missing/incomplete files remain explicit fixed tokens.
-  if [[ -L "$runtime_home/.anylinuxfs" || -L "$runtime_home/.anylinuxfs/alpine" ||
-        -L "$base" || -L "$rootfs" || ! -d "$rootfs" ]]; then
+  if [[ -L "$(runtime_alpine_profile_dir "$runtime_home")" || -L "$runtime_home/.anylinuxfs" ||
+        -L "$runtime_home/.anylinuxfs/alpine" || -L "$base" || -L "$rootfs" || ! -d "$rootfs" ]]; then
     ALPINE_INSTALLED_VERSION="unknown"
     NTFS_3G_VERSION="unknown"
     NFS_UTILS_VERSION="unknown"
@@ -374,6 +374,7 @@ check_alpine_runtime() {
     return 1
   }
   inspect_alpine_installation "$runtime_home" "$ALPINE_RUNTIME_STATE"
+  LEGACY_ANYLINUXFS_STATE="$(runtime_alpine_legacy_state "$runtime_home")"
   return 0
 }
 
@@ -789,7 +790,7 @@ main() {
     [[ "$vpn_default_route" -eq 1 ]] && vpn_json=true || vpn_json=false
     missing_json="$(component_json_array "$MISSING_COMPONENTS")"
     quarantined_json="$(component_json_array "$QUARANTINED_COMPONENTS")"
-    printf '{"diagnostic_schema":%s,"healthy":%s,"ntfsmac_version":"%s","build_version":"%s","macos_version":"%s","architecture":"%s","helper_installed":%s,"helper_status":"%s","missing_binaries":%s,"missing_components":%s,"quarantined_binaries":%s,"quarantined_components":%s,"kernel_pin":"%s","root_resolution":"%s","anylinuxfs_version":"%s","anylinuxfs_expected_version":"%s","anylinuxfs_version_status":"%s","anylinuxfs_source_commit":"%s","vmproxy_source_version":"%s","libkrun_version":"%s","libkrunfw_version":"%s","vmnet_helper_version":"%s","vmnet_helper_expected_version":"%s","vmnet_helper_version_status":"%s","vmnet_helper_source_commit":"%s","alpine_runtime_tag":"%s","alpine_runtime_digest":"%s","alpine_runtime_state":"%s","alpine_installed_cache":"%s","alpine_installed_version":"%s","ntfs_3g_version":"%s","nfs_utils_version":"%s","bridge":"%s","network_helper":"%s","nfs_transport_contract":"%s","vpn_default_route":%s,"nfs_mount_count":%s,"network_proxy_configured":%s,"network_proxy_source":"%s","network_proxy_url":"%s","security_sessions":%s}\n' \
+    printf '{"diagnostic_schema":%s,"healthy":%s,"ntfsmac_version":"%s","build_version":"%s","macos_version":"%s","architecture":"%s","helper_installed":%s,"helper_status":"%s","missing_binaries":%s,"missing_components":%s,"quarantined_binaries":%s,"quarantined_components":%s,"kernel_pin":"%s","root_resolution":"%s","anylinuxfs_version":"%s","anylinuxfs_expected_version":"%s","anylinuxfs_version_status":"%s","anylinuxfs_source_commit":"%s","vmproxy_source_version":"%s","libkrun_version":"%s","libkrunfw_version":"%s","vmnet_helper_version":"%s","vmnet_helper_expected_version":"%s","vmnet_helper_version_status":"%s","vmnet_helper_source_commit":"%s","alpine_runtime_tag":"%s","alpine_runtime_digest":"%s","alpine_runtime_state":"%s","alpine_installed_cache":"%s","alpine_installed_version":"%s","ntfs_3g_version":"%s","nfs_utils_version":"%s","bridge":"%s","network_helper":"%s","nfs_transport_contract":"%s","vpn_default_route":%s,"nfs_mount_count":%s,"network_proxy_configured":%s,"network_proxy_source":"%s","network_proxy_url":"%s","legacy_anylinuxfs":"%s","security_sessions":%s}\n' \
       "$NTFSMAC_DIAGNOSTIC_SCHEMA_VERSION" "$healthy_json" "$NTFSMAC_VERSION" \
       "$NTFSMAC_BUILD_VERSION" "$macos_version" "$architecture" "$helper_json" "$helper_status" \
       "$MISSING_BINS" "$missing_json" "$QUARANTINED_BINS" "$quarantined_json" \
@@ -803,7 +804,7 @@ main() {
       "$NFS_UTILS_VERSION" "$bridge" "$network_helper" "$nfs_transport_contract" \
       "$vpn_json" "$mount_count" \
       "$network_proxy_configured" "$network_proxy_source" "$network_proxy_url" \
-      "$SECURITY_SESSIONS_JSON"
+      "${LEGACY_ANYLINUXFS_STATE:-unknown}" "$SECURITY_SESSIONS_JSON"
   else
     echo "diagnose: ntfsmac version: $NTFSMAC_VERSION ($NTFSMAC_BUILD_VERSION)"
     echo "diagnose: macOS version: $macos_version"
@@ -847,7 +848,11 @@ main() {
     echo "diagnose: Alpine approved runtime: $ALPINE_RUNTIME_TAG ($ALPINE_RUNTIME_DIGEST)"
     echo "diagnose: Alpine runtime state: $ALPINE_RUNTIME_STATE"
     echo "diagnose: Alpine installed: $ALPINE_INSTALLED_VERSION ($ALPINE_INSTALLED_CACHE cache)"
-    echo "diagnose: VM size: $(vm_sizing_describe "${NTFSMAC_RUNTIME_HOME_OVERRIDE-${HOME:-}}")"
+    echo "diagnose: VM size: $(vm_sizing_describe "$(runtime_alpine_profile_dir "${NTFSMAC_RUNTIME_HOME_OVERRIDE-${HOME:-}}")")"
+    case "${LEGACY_ANYLINUXFS_STATE:-unknown}" in
+      ntfsmac_only) echo "diagnose: old ~/.anylinuxfs: holds only ntfsmac's old caches (removed after the next mount)" ;;
+      other_content) echo "diagnose: old ~/.anylinuxfs: holds files ntfsmac did not create — left alone; delete it yourself if you don't use standalone anylinuxfs" ;;
+    esac
     echo "diagnose: ntfs-3g installed: $NTFS_3G_VERSION"
     echo "diagnose: nfs-utils installed: $NFS_UTILS_VERSION"
     echo "diagnose: vmnet bridge: $bridge"

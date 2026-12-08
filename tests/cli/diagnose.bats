@@ -581,3 +581,15 @@ nas.example:/share on /Volumes/Share (nfs, nodev, nosuid)"
   NTFSMAC_EFFECTIVE_UID=0 run "$SCRIPT" --json
   [[ "$output" == *'"security_sessions":[]'* ]] || false
 }
+
+@test "json: reports what is left in the old ~/.anylinuxfs folder" {
+  export NTFSMAC_RUNTIME_HOME_OVERRIDE="$FIXTURE_DIR/legacy-home"
+  mkdir -p "$NTFSMAC_RUNTIME_HOME_OVERRIDE/.anylinuxfs/alpine"
+  run "$SCRIPT" --json
+  [[ "$output" == *'"legacy_anylinuxfs":"ntfsmac_only"'* ]] || false
+  touch "$NTFSMAC_RUNTIME_HOME_OVERRIDE/.anylinuxfs/notes"
+  run "$SCRIPT" --json
+  [[ "$output" == *'"legacy_anylinuxfs":"other_content"'* ]] || false
+  run "$SCRIPT"
+  [[ "$output" == *"files ntfsmac did not create"* ]] || false
+}

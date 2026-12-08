@@ -11,6 +11,10 @@ setup() {
   # shellcheck source=../../cli/lib/runtime-alpine.sh
   source "$REPO_ROOT/cli/lib/runtime-alpine.sh"
   runtime_alpine_load
+  unset NTFSMAC_PRODUCT NTFSMAC_PROFILE_DIR NTFSMAC_LOG_DIR
+  export NTFSMAC_UPSTREAM_ANYLINUXFS_CELLARS="$TEST_HOME/no-such-cellar"
+  PROFILE="$TEST_HOME/Library/Application Support/ntfsmac-cli"
+  LEGACY="$TEST_HOME/.anylinuxfs"
 }
 
 teardown() {
@@ -48,7 +52,7 @@ make_initialized_cache() {
 @test "a cache built by an older guest setup is left untouched and a fresh one is initialized" {
   local digest_hex old_base
   digest_hex="${ALPINE_RUNTIME_DIGEST#sha256:}"
-  old_base="$TEST_HOME/.anylinuxfs/alpine-${ALPINE_RUNTIME_TAG}-${digest_hex:0:12}-$(lock_get ANYLINUXFS_COMMIT | cut -c1-12)"
+  old_base="$PROFILE/alpine-${ALPINE_RUNTIME_TAG}-${digest_hex:0:12}-$(lock_get ANYLINUXFS_COMMIT | cut -c1-12)"
   mkdir -p "$old_base/rootfs"
   printf 'ntfsmac-alpine-v1|tag=%s|digest=%s' "$ALPINE_RUNTIME_TAG" "$ALPINE_RUNTIME_DIGEST" > "$old_base/rootfs.ver"
   [ "$old_base" != "$(runtime_alpine_cache_path "$TEST_HOME")" ]
@@ -64,6 +68,7 @@ make_initialized_cache() {
   [ "$status" -eq 0 ]
   [ "$output" = "not_initialized" ]
   [ ! -e "$TEST_HOME/.anylinuxfs" ]
+  [ ! -e "$PROFILE" ]
 }
 
 @test "a complete matching cache is reusable offline" {
@@ -80,13 +85,13 @@ make_initialized_cache() {
   [ "$(runtime_alpine_cache_state "$TEST_HOME")" = "initialized" ]
 }
 
-@test "legacy cache is retained side-by-side for migration and rollback" {
+@test "legacy cache is kept until the new guest works" {
   mkdir -p "$TEST_HOME/.anylinuxfs/alpine/rootfs"
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -eq 0 ]
   [[ "$output" == *"guest runtime is missing"* ]] || false
   [[ "$output" == *"one-time, ~1-2 min"* ]] || false
-  [[ "$output" == *"older anylinuxfs cache is kept"* ]] || false
+  [[ "$output" == *"removed once it works"* ]] || false
   [ -d "$TEST_HOME/.anylinuxfs/alpine/rootfs" ]
   [ ! -e "$(runtime_alpine_cache_path "$TEST_HOME")" ]
 }
@@ -188,7 +193,7 @@ EOF
 }
 
 make_superseded_caches() {
-  local parent="$TEST_HOME/.anylinuxfs"
+  local parent="$PROFILE"
   mkdir -p "$parent/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb/rootfs" \
            "$parent/alpine-3.23.5-aaaaaaaaaaaa-bbbbbbbbbbbb-gcccccccc/rootfs" \
            "$parent/${ALPINE_RUNTIME_BASE_DIR}.preserved-20261201T101010Z/rootfs" \
@@ -203,7 +208,7 @@ make_superseded_caches() {
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -eq 0 ]
   [[ "$output" == *"removed 3 superseded Alpine runtime cache(s)"* ]] || false
-  local parent="$TEST_HOME/.anylinuxfs"
+  local parent="$PROFILE"
   [ ! -e "$parent/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb" ]
   [ ! -e "$parent/alpine-3.23.5-aaaaaaaaaaaa-bbbbbbbbbbbb-gcccccccc" ]
   [ ! -e "$parent/${ALPINE_RUNTIME_BASE_DIR}.preserved-20261201T101010Z" ]
@@ -220,7 +225,7 @@ make_superseded_caches() {
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -eq 0 ]
   [[ "$output" != *"removed"* ]] || false
-  [ -d "$TEST_HOME/.anylinuxfs/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb" ]
+  [ -d "$PROFILE/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb" ]
 }
 
 @test "nothing is removed until the new cache is verified complete" {
@@ -228,6 +233,120 @@ make_superseded_caches() {
   runtime_alpine_vm_running() { return 1; }
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -eq 0 ]
-  [ -d "$TEST_HOME/.anylinuxfs/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb" ]
-  [ -d "$TEST_HOME/.anylinuxfs/alpine-3.23.5-aaaaaaaaaaaa-bbbbbbbbbbbb-gcccccccc" ]
+  [ -d "$PROFILE/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb" ]
+  [ -d "$PROFILE/alpine-3.23.5-aaaaaaaaaaaa-bbbbbbbbbbbb-gcccccccc" ]
+}
+
+@test "state lives in a per-product folder: CLI by default, app when the install tree says so" {
+  [ "$(runtime_alpine_product)" = "ntfsmac-cli" ]
+  [ "$(runtime_alpine_profile_dir "$TEST_HOME")" = "$PROFILE" ]
+  [ "$(runtime_alpine_log_dir "$TEST_HOME")" = "$TEST_HOME/Library/Logs/ntfsmac-cli" ]
+  [[ "$(runtime_alpine_cache_path "$TEST_HOME")" == "$PROFILE/alpine-"* ]] || false
+  NTFSMAC_PRODUCT=app run runtime_alpine_profile_dir "$TEST_HOME"
+  [ "$output" = "$TEST_HOME/Library/Application Support/ntfsmac-app" ]
+  NTFSMAC_PRODUCT=../../etc run runtime_alpine_product
+  [ "$output" = "ntfsmac-cli" ]
+}
+
+@test "the install tree's product file selects the GUI's folders" {
+  local tree="$TEST_HOME/tree"
+  mkdir -p "$tree/lib"
+  cp "$REPO_ROOT/cli/lib/runtime-alpine.sh" "$tree/lib/"
+  printf 'app\n' > "$tree/product"
+  run bash -c 'source "$1/lib/runtime-alpine.sh"; runtime_alpine_product' _ "$tree"
+  [ "$output" = "ntfsmac-app" ]
+}
+
+@test "use_dirs creates private profile and log folders and exports them for anylinuxfs" {
+  runtime_alpine_use_dirs "$TEST_HOME"
+  [ -d "$PROFILE" ] && [ -d "$TEST_HOME/Library/Logs/ntfsmac-cli" ]
+  [ "$(stat -f %Lp "$PROFILE")" = "700" ]
+  [ "$NTFSMAC_PROFILE_DIR" = "$PROFILE" ]
+  [ "$NTFSMAC_LOG_DIR" = "$TEST_HOME/Library/Logs/ntfsmac-cli" ]
+}
+
+@test "use_dirs refuses a symlinked profile folder" {
+  mkdir -p "$TEST_HOME/Library/Application Support" "$TEST_HOME/elsewhere"
+  ln -s "$TEST_HOME/elsewhere" "$PROFILE"
+  run runtime_alpine_use_dirs "$TEST_HOME"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"symlink"* ]] || false
+}
+
+@test "settings move over from ~/.anylinuxfs once, never over the new folder's own" {
+  mkdir -p "$LEGACY"
+  printf '[network]\nproxy = "http://p:1"\n' > "$LEGACY/config.toml"
+  printf 'num_vcpus=2\n' > "$LEGACY/ntfsmac-vm-sizing"
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -eq 0 ]
+  cmp -s "$LEGACY/config.toml" "$PROFILE/config.toml"
+  cmp -s "$LEGACY/ntfsmac-vm-sizing" "$PROFILE/ntfsmac-vm-sizing"
+  printf 'changed\n' > "$LEGACY/config.toml"
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$(cat "$PROFILE/config.toml")" != "changed" ]
+}
+
+@test "a verified guest removes ~/.anylinuxfs when it only holds ntfsmac's files" {
+  make_initialized_cache
+  mkdir -p "$LEGACY/alpine/rootfs" "$LEGACY/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb/rootfs" "$TEST_HOME/Library/Logs"
+  touch "$LEGACY/config.toml" "$TEST_HOME/Library/Logs/anylinuxfs-x.log" "$TEST_HOME/Library/Logs/other.log"
+  runtime_alpine_vm_running() { return 1; }
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -eq 0 ]
+  [ ! -e "$LEGACY" ]
+  [ ! -e "$TEST_HOME/Library/Logs/anylinuxfs-x.log" ]
+  [ -f "$TEST_HOME/Library/Logs/other.log" ]
+  [ -f "$PROFILE/config.toml" ]
+}
+
+@test "unknown files in ~/.anylinuxfs and symlinks there are left alone" {
+  make_initialized_cache
+  mkdir -p "$LEGACY/alpine/rootfs" "$TEST_HOME/outside"
+  touch "$LEGACY/mine.txt"
+  ln -s "$TEST_HOME/outside" "$LEGACY/alpine-3.23.3-aaaaaaaaaaaa-bbbbbbbbbbbb"
+  runtime_alpine_vm_running() { return 1; }
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"other files there were left alone"* ]] || false
+  [ -f "$LEGACY/mine.txt" ] && [ -L "$LEGACY/alpine-3.23.3-aaaaaaaaaaaa-bbbbbbbbbbbb" ] && [ -d "$TEST_HOME/outside" ]
+  [ ! -e "$LEGACY/alpine" ]
+}
+
+@test "the standalone anylinuxfs formula keeps its shared files in ~/.anylinuxfs" {
+  make_initialized_cache
+  mkdir -p "$LEGACY/alpine/rootfs" "$LEGACY/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb" "$TEST_HOME/cellar"
+  touch "$LEGACY/config.toml"
+  export NTFSMAC_UPSTREAM_ANYLINUXFS_CELLARS="$TEST_HOME/cellar"
+  runtime_alpine_vm_running() { return 1; }
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -eq 0 ]
+  [ -d "$LEGACY/alpine/rootfs" ] && [ -f "$LEGACY/config.toml" ]
+  [ ! -e "$LEGACY/alpine-3.23.4-aaaaaaaaaaaa-bbbbbbbbbbbb" ]
+}
+
+@test "~/.anylinuxfs stays while a VM runs or before the new guest is verified" {
+  mkdir -p "$LEGACY/alpine/rootfs"
+  runtime_alpine_vm_running() { return 1; }
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ -d "$LEGACY/alpine/rootfs" ]
+  make_initialized_cache
+  runtime_alpine_vm_running() { return 0; }
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ -d "$LEGACY/alpine/rootfs" ]
+}
+
+@test "legacy_state reports none, ntfsmac_only or other_content" {
+  [ "$(runtime_alpine_legacy_state "$TEST_HOME")" = "none" ]
+  mkdir -p "$LEGACY/alpine"
+  touch "$LEGACY/config.toml"
+  [ "$(runtime_alpine_legacy_state "$TEST_HOME")" = "ntfsmac_only" ]
+  touch "$LEGACY/notes"
+  [ "$(runtime_alpine_legacy_state "$TEST_HOME")" = "other_content" ]
+}
+
+@test "proxy settings are read from the product's config.toml" {
+  mkdir -p "$PROFILE"
+  printf '[network]\nproxy = "http://proxy.example:3128"\n' > "$PROFILE/config.toml"
+  run runtime_alpine_read_config_proxy "$TEST_HOME"
+  [ "$output" = "http://proxy.example:3128" ]
 }

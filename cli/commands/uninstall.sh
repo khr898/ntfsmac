@@ -4,10 +4,10 @@
 # Self-contained: only needs $PREFIX (matches every other command's convention), never the
 # original repo tree — works whether or not the clone that installed it still exists.
 # Removes exactly what install.sh created (PREFIX tree) plus real runtime state anylinuxfs
-# itself creates outside PREFIX (confirmed by reading vendor/.../anylinuxfs/src/main.rs, not
-# guessed): ~/.anylinuxfs (rootfs cache + config.toml) and ~/Library/Logs/anylinuxfs*.log —
-# glob-scoped to that exact prefix, never the whole Library/Logs dir (shared with every other
-# app on the system). Run with sudo to also remove the GUI's privileged helper (root-owned
+# itself creates outside PREFIX: this product's guest + settings folder
+# (~/Library/Application Support/ntfsmac-cli) and log folder (~/Library/Logs/ntfsmac-cli), see
+# cli/lib/runtime-alpine.sh, plus what older releases left in ~/.anylinuxfs and
+# ~/Library/Logs/anylinuxfs*.log (ntfsmac's own files only; never the whole Library/Logs dir). Run with sudo to also remove the GUI's privileged helper (root-owned
 # files under /Library/{LaunchDaemons,PrivilegedHelperTools} — a non-root process cannot
 # touch them, and per L5 this script never re-authenticates itself to gain that access; the
 # GUI's own Preferences "Uninstall" control uses the already-authorized XPC helper instead).
@@ -18,6 +18,9 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 # shellcheck source=../lib/install-tree-check.sh
 source "$SCRIPT_DIR/../lib/install-tree-check.sh"
 if [[ $EUID -eq 0 ]]; then ntfsmac_assert_tree_not_world_writable "$SCRIPT_DIR" || exit 1; fi
+# Loaded before remove_prefix deletes the tree it lives in (bash keeps the functions).
+# shellcheck source=../lib/runtime-alpine.sh
+source "$SCRIPT_DIR/../lib/runtime-alpine.sh"
 
 PREFIX="${NTFSMAC_PREFIX:-/usr/local/ntfsmac}"
 # Must match install.sh's own default/override so a real install's symlink actually gets found.
@@ -26,7 +29,7 @@ PATH_SYMLINK="${NTFSMAC_PATH_SYMLINK:-/usr/local/bin/ntfsmac}"
 usage() {
   echo "usage: uninstall.sh [--force] [--keep-cache]" >&2
   echo "  --force       skip the active-NFS-mount safety check" >&2
-  echo "  --keep-cache  keep ~/.anylinuxfs (downloaded rootfs images, config.toml)" >&2
+  echo "  --keep-cache  keep the guest and settings (~/Library/Application Support/ntfsmac-cli)" >&2
 }
 
 refuse_if_mounted() {
@@ -113,18 +116,38 @@ remove_rootfs_cache() {
   [[ -n "$keep_cache" ]] && return 0
   local home
   home="$(resolve_invoker_home)"
-  [[ -n "$home" && -d "$home/.anylinuxfs" ]] || return 0
-  rm -rf "$home/.anylinuxfs"
-  echo "uninstall: removed $home/.anylinuxfs (rootfs cache + config.toml)"
+  [[ -n "$home" && -d "$home" ]] || return 0
+  local profile
+  profile="$(runtime_alpine_profile_dir "$home")"
+  if [[ -e "$profile" || -L "$profile" ]]; then
+    _runtime_alpine_as_owner "$home" /bin/rm -rf -- "$profile" || return 0
+    echo "uninstall: removed $profile (guest + settings)"
+  fi
 }
 
 remove_logs() {
   local home
   home="$(resolve_invoker_home)"
   [[ -n "$home" ]] || return 0
-  local log_dir="$home/Library/Logs"
-  [[ -d "$log_dir" ]] || return 0
-  rm -f "$log_dir"/anylinuxfs-*.log "$log_dir"/anylinuxfs_kernel-*.log "$log_dir"/anylinuxfs_nethelper-*.log 2>/dev/null
+  local log_dir
+  log_dir="$(runtime_alpine_log_dir "$home")"
+  if [[ -e "$log_dir" || -L "$log_dir" ]]; then
+    _runtime_alpine_as_owner "$home" /bin/rm -rf -- "$log_dir" || true
+  fi
+  return 0
+}
+
+# Older releases kept everything in ~/.anylinuxfs and ~/Library/Logs/anylinuxfs*.log. Removes
+# ntfsmac's part of that (same rules as the mount-time migration: unknown files and anything the
+# standalone anylinuxfs formula still uses are left alone).
+remove_legacy_state() {
+  local home keep=0
+  home="$(resolve_invoker_home)"
+  [[ -n "$home" && -d "$home" ]] || return 0
+  runtime_alpine_standalone_anylinuxfs && keep=1
+  _runtime_alpine_as_owner "$home" /bin/bash -c \
+    "$(declare -f _runtime_alpine_remove_legacy); _runtime_alpine_remove_legacy \"\$@\"" \
+    remove-legacy "$(runtime_alpine_legacy_dir "$home")" "$home/Library/Logs" "$keep" >/dev/null || true
   return 0
 }
 
@@ -153,7 +176,7 @@ cmd_uninstall() {
   # privileged helper (/Library/LaunchDaemons, /Library/PrivilegedHelperTools) can only be
   # removed as root, and previously this just printed "re-run with sudo" and left it in
   # place. Same pattern as mount.sh's self-elevation; resolve_invoker_home() above is what
-  # keeps ~/.anylinuxfs/logs removal pointed at the real user's home once this re-execs as
+  # keeps the guest/settings/log removal pointed at the real user's home once this re-execs as
   # root, not root's own.
   if [[ $EUID -ne 0 && "${NTFSMAC_SKIP_ROOT_CHECK:-}" != "1" ]]; then
     # `-k` with a command: ignore any cached sudo timestamp and don't create one (T12c), so
@@ -190,6 +213,7 @@ cmd_uninstall() {
   remove_prefix || return 1
   remove_rootfs_cache "$keep_cache"
   remove_logs
+  remove_legacy_state
   remove_privileged_helper_if_root
 
   echo "uninstall: done"

@@ -26,6 +26,7 @@ STUB
   export NTFSMAC_SECURITY_STATE_DIR="$STUB_DIR/security-state"
   export HOME="$STUB_DIR/home"
   mkdir -p "$HOME/.anylinuxfs/alpine"
+  export NTFSMAC_UPSTREAM_ANYLINUXFS_CELLARS="$STUB_DIR/no-such-cellar"
   export NTFSMAC_SKIP_MOUNT_VERIFY=1
 }
 
