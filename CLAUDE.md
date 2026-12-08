@@ -13,7 +13,7 @@ Full spec: **`docs/dev/PLAN.md`** (architecture, phases, build steps) and **`doc
 - **Driver:** ntfs-3g default. ntfs3 is opt-in only via `--fs-driver ntfs3`, never via an `-o` token (it's inert there).
 - **Transport:** NFS only, over vmnet-helper host-only `/30` bridge. No SMB. No loopback/`127.94.0.1` design — that's dead, don't resurrect it.
 - **NFS mount mode stays `soft`** — never switch to `hard`, it's what prevents a kernel panic on hot-unplug.
-- **Signing:** ad-hoc only (`codesign -s -`). No paid Apple Developer account, no notarization. This is why the GUI is DMG-only (never a Homebrew cask) and the CLI is a formula in the project's own tap (never homebrew-core).
+- **Signing:** ad-hoc only (`codesign -s -`). No paid Apple Developer account, no notarization. This is why both products ship only through the project's own tap — the GUI as a DMG and a cask (`Casks/ntfsmac.rb`, never homebrew/cask), the CLI as a formula (never homebrew-core).
 - **Every control that mounts/unmounts/touches pf/route goes through the SMJobBless XPC helper** — never a raw `sudo` shell-out from Swift UI code.
 - **Device names validated against `^disk[0-9]+(s[0-9]+)?$`** before any shell invocation, in both CLI and GUI/helper (supporting sliced partitions and whole-disk volumes).
 - **Platform:** Apple Silicon only. Don't add Intel fallback paths.

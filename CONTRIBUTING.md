@@ -38,6 +38,23 @@ privilege boundary) — don't re-litigate those in a PR without discussion first
 - Device identifiers must stay validated against `^disk[0-9]+(s[0-9]+)?$` in both CLI and
   GUI/helper before any shell invocation.
 
+## Releasing
+
+1. Rebuild the guest when the Alpine pin or the package set changes, and whenever Alpine
+   publishes a security advisory for a package in `build/guest-manifest.txt`:
+   `build/build-guest.sh` (needs this Mac's hypervisor and network), then
+   `build/guest-source.sh`. Commit the new `build/guest.lock` and `build/guest-manifest.txt`.
+2. `./build.command both`. Packaging refuses to run without a guest that matches
+   `build/guest.lock` and this checkout's runtime version.
+3. Rename the artifacts to `ntfsmac-cli-v<version>.tar.gz` and `ntfsmac-gui-v<version>.dmg`
+   (`<version>` = `CFBundleShortVersionString.CFBundleVersion` from `gui/Info.plist`), and attach
+   both to the `v<major.minor>` GitHub release, plus `vendor/guest/ntfsmac-guest-source.tar` (the
+   GPL source for the guest's packages, see `THIRD_PARTY_LICENSES.md`).
+4. Point the tap at the release:
+   `build/update-tap.sh --tap ../homebrew-ntfsmac --version <version> --cli <tarball> --dmg <dmg>`.
+   It checks the CLI tarball carries the guest and not the source bundle, and edits only the tap
+   checkout. Run the tap's `bats tests`, then commit and push it yourself.
+
 ## Pull requests
 
 - Conventional commit-style messages (`feat:`, `fix:`, `refactor:`, …).

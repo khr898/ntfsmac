@@ -2,7 +2,7 @@
 # tests/build/make-dmg.bats — build/make-dmg.sh acceptance checks.
 #
 # Wraps an already-assembled .app bundle (build/package-app.sh's output) into an
-# ad-hoc, DMG-only distributable (L4: DMG-only, never a Homebrew cask).
+# ad-hoc DMG distributable (the tap's cask installs this same DMG; never homebrew/cask).
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"

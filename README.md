@@ -59,8 +59,17 @@ brew install ntfsmac
 ntfsmac diagnose
 ```
 
-GUI: download the latest ad-hoc-signed `.dmg` from [Releases](../../releases) — not
-distributed as a Homebrew cask (see [Signing & distribution](#signing--distribution)).
+### Homebrew (GUI)
+
+```sh
+brew tap khr898/ntfsmac
+brew install --cask ntfsmac
+```
+
+Or download the latest ad-hoc-signed `.dmg` from [Releases](../../releases). The app updates
+itself. The CLI and the app are separate products: install either or both — they never share
+files, settings or a guest, and uninstalling one leaves the other alone. Releases ship the guest
+Linux system, so the first mount works offline.
 
 ## Usage
 
@@ -74,7 +83,7 @@ ntfsmac mount disk4s1 --fs-driver ntfs3         # opt into kernel ntfs3 driver (
 ntfsmac unmount [disk identifier]    # unmounts a drive (omit to pick from active mounts)
 ntfsmac diagnose                     # environment + bridge + helper health check
 ntfsmac diagnose --json              # structured JSON health check for bug reports
-ntfsmac uninstall                    # removes CLI, runtime state, and the GUI's privileged helper
+ntfsmac uninstall                    # removes the CLI, its guest, settings and logs (never the app)
 ntfsmac help
 ```
 
@@ -292,8 +301,8 @@ ownership can still be proven.
 ## Signing & distribution
 
 Ad-hoc signed only (`codesign -s -`) — no paid Apple Developer account, no notarization.
-That's why the GUI ships as a DMG (never a Homebrew cask) and the CLI lives in a personal
-tap (never `homebrew-core`).
+That's why both ship only through the project's own tap, `khr898/ntfsmac`: the GUI as a DMG and
+a cask (never the official `homebrew/cask`), the CLI as a formula (never `homebrew-core`).
 
 ## Status
 
