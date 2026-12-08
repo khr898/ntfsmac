@@ -23,9 +23,10 @@ usage() {
   echo "  --performance  opt-in: async NFS export (faster writes; unplugging without ejecting can lose recent writes)" >&2
 }
 
-# Runs one mount with a credential read from stdin. A subshell scopes the EXIT/signal trap, so
-# the credential is fed directly through an anonymous process-substitution pipe descriptor without
-# ever touching physical disk storage.
+# Runs one mount with a credential read from stdin. A subshell scopes the signal trap and the
+# credential variable. The credential reaches anylinuxfs only as ALFS_PASSPHRASE in that one
+# process's environment (see run_anylinuxfs_mount): never argv, never a file on disk. anylinuxfs's
+# --key-file wants a regular file and copies it into the rootfs, so a pipe there fails live.
 run_mount_with_stdin_credential() (
   local device="$1" fs_driver="${2:-}" mount_point="${3:-}" read_only="${4:-}" ignore_perms="${5:-}" profile="${6:-}"
   local recovery_key=""
@@ -35,12 +36,9 @@ run_mount_with_stdin_credential() (
     return 1
   fi
   trap 'exit 130' HUP INT TERM
-  # Keep the credential in memory through an anonymous pipe (no plaintext written to disk).
-  exec 9< <(printf '%s' "$recovery_key") || return 1
-  unset recovery_key
-  run_anylinuxfs_mount "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms" "/dev/fd/9" "$profile"
+  run_anylinuxfs_mount "$device" "$fs_driver" "$mount_point" "$read_only" "$ignore_perms" "$recovery_key" "$profile"
   local result=$?
-  exec 9<&-
+  unset recovery_key
   return "$result"
 )
 

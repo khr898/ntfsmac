@@ -12,6 +12,7 @@ setup() {
   cat > "$STUB_DIR/anylinuxfs" <<STUB
 #!/bin/bash
 echo "\$@" >> "$CALL_LOG"
+[[ -n "\${ALFS_PASSPHRASE+x}" ]] && printf '%s\n' "\$ALFS_PASSPHRASE" >> "$STUB_DIR/anylinuxfs.passphrase"
 exit 0
 STUB
   cat > "$STUB_DIR/diskutil" <<STUB
@@ -89,7 +90,9 @@ mount_line() {
   [ "$status" -eq 0 ]
   run mount_line
   [[ "$output" == *"--nfs-export-opts rw,async,"* ]] || false
-  [[ "$output" == *"--key-file /dev/fd/9"* ]] || false
+  [[ "$output" != *"--key-file"* ]] || false
+  run cat "$STUB_DIR/anylinuxfs.passphrase"
+  [ "$output" == "key123" ]
 }
 
 @test "the environment cannot switch performance mode on" {

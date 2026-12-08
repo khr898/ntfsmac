@@ -126,7 +126,7 @@ ntfsmac unlocks BitLocker-encrypted NTFS and FAT volumes with your user password
   ```sh
   op read "op://vault/drive/password" | ntfsmac mount disk4s1 --bitlocker-credential-stdin
   ```
-  Credentials are piped directly to the microVM via an unlinked anonymous descriptor (`/dev/fd/9`) — secrets never appear in `argv`, process inspection (`ps aux`), or logs.
+  The credential is handed to anylinuxfs only in its own process environment (`ALFS_PASSPHRASE`, readable by root alone), which passes it to the microVM — it never appears in `argv`, process listings (`ps aux`), logs, or a file on disk.
 
 Device identifiers are validated against `^disk[0-9]+(s[0-9]+)?$` before any command touches
 them — supporting both sliced partitions (`disk4s1`) and unpartitioned whole-disk volumes

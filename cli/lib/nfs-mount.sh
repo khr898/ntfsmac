@@ -72,7 +72,7 @@ nfs_mount_profile_export_opts() {
   fi
 }
 
-# run_anylinuxfs_mount <device> <fs_driver> [mount_point] [read_only] [ignore_perms] [key_file] [profile]
+# run_anylinuxfs_mount <device> <fs_driver> [mount_point] [read_only] [ignore_perms] [credential] [profile]
 # <device> must already be validate_device()-checked by the caller — this function does
 # not re-validate. Only this function ever prepends "/dev/" (L6: raw /dev/-prefixed
 # input is rejected upstream; this is our own controlled construction, not user input).
@@ -85,6 +85,10 @@ nfs_mount_profile_export_opts() {
 # what ntfs-3g's own dirty-journal check would otherwise have allowed server-side. There
 # is deliberately no anylinuxfs/ntfs-3g flag to *request* read-only (confirmed: no `force`
 # or mode field exists on `MountCmd` in cli.rs) — this is the only real lever available.
+#
+# <credential> (BitLocker password or recovery key): exported as ALFS_PASSPHRASE to the
+# anylinuxfs process only (its documented channel, cli.rs), which hands it to the guest's
+# cryptsetup. Empty means none is set, so anylinuxfs's own prompt logic is unchanged.
 #
 # <ignore_perms> (any non-empty value): passes --ignore-permissions to anylinuxfs. ext is a
 # real Unix filesystem with its own ownership bits, so unlike NTFS (which anylinuxfs remaps
@@ -100,7 +104,7 @@ run_anylinuxfs_mount() {
     return 1
   fi
 
-  local device="$1" fs_driver="${2:-}" mount_point="${3:-}" read_only="${4:-}" ignore_perms="${5:-}" key_file="${6:-}" profile="${7:-}"
+  local device="$1" fs_driver="${2:-}" mount_point="${3:-}" read_only="${4:-}" ignore_perms="${5:-}" credential="${6:-}" profile="${7:-}"
   local disk_ident="/dev/${device}"
 
   # Validate the exact runtime contract before changing the host's current mount state.
@@ -143,7 +147,6 @@ run_anylinuxfs_mount() {
   elif [[ -n "$ignore_perms" ]]; then
     args+=(--ignore-permissions)
   fi
-  [[ -n "$key_file" ]] && args+=(--key-file "$key_file")
 
   # Bounded + heartbeated (NTFSMAC_MOUNT_TIMEOUT, default 240s — generous: first-run download +
   # VM boot legitimately takes 1-2 min per the notice above, this just bounds a truly wedged
@@ -169,8 +172,13 @@ run_anylinuxfs_mount() {
       sleep 0.5
     done
 
-    HOME="$runtime_home" run_with_progress "${NTFSMAC_MOUNT_TIMEOUT:-240}" 15 "mount" - \
-      "$ANYLINUXFS_BIN" "${args[@]}" &
+    if [[ -n "$credential" ]]; then
+      HOME="$runtime_home" ALFS_PASSPHRASE="$credential" run_with_progress \
+        "${NTFSMAC_MOUNT_TIMEOUT:-240}" 15 "mount" - "$ANYLINUXFS_BIN" "${args[@]}" &
+    else
+      HOME="$runtime_home" run_with_progress "${NTFSMAC_MOUNT_TIMEOUT:-240}" 15 "mount" - \
+        "$ANYLINUXFS_BIN" "${args[@]}" &
+    fi
     mount_job=$!
     if [[ "$security_prepare_available" == "1" ]]; then
       security_prepare_mount_transport "$device" "$mount_job" || true

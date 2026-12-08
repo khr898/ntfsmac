@@ -12,6 +12,7 @@ setup() {
   cat > "$STUB_DIR/anylinuxfs" <<STUB
 #!/bin/bash
 echo "\$@" >> "$CALL_LOG"
+[[ -n "\${ALFS_PASSPHRASE+x}" ]] && printf '%s\n' "\$ALFS_PASSPHRASE" >> "$STUB_DIR/anylinuxfs.passphrase"
 exit 0
 STUB
   chmod +x "$STUB_DIR/anylinuxfs"
@@ -102,15 +103,21 @@ STUB
   [[ "$output" == *"--nfs-options soft,ro,nosuid,nodev"* ]]
 }
 
-@test "BitLocker recovery key is forwarded through a temporary key file, never argv" {
+@test "BitLocker recovery key reaches anylinuxfs as ALFS_PASSPHRASE, never argv or a key file" {
   local recovery_key="111111-222222-333333-444444-555555-666666-777777-888888"
   run "$SCRIPT" --bitlocker-credential-stdin disk2s1 <<< "$recovery_key"
   [ "$status" -eq 0 ]
   run cat "$CALL_LOG"
-  [[ "$output" == *"--key-file"* ]] || false
+  [[ "$output" != *"--key-file"* ]] || false
   [[ "$output" != *"$recovery_key"* ]] || false
-  local key_path="${output##*--key-file }"
-  [ ! -e "$key_path" ]
+  run cat "$STUB_DIR/anylinuxfs.passphrase"
+  [ "$output" == "$recovery_key" ]
+}
+
+@test "a mount without a credential passes no ALFS_PASSPHRASE" {
+  run "$SCRIPT" disk2s1 < /dev/null
+  [ "$status" -eq 0 ]
+  [ ! -e "$STUB_DIR/anylinuxfs.passphrase" ]
 }
 
 @test "empty BitLocker recovery key is rejected before invoking anylinuxfs" {
@@ -139,6 +146,7 @@ if [[ "\$1" == "list" ]]; then
   exit 0
 fi
 echo "\$@" >> "$CALL_LOG"
+[[ -n "\${ALFS_PASSPHRASE+x}" ]] && printf '%s\n' "\$ALFS_PASSPHRASE" >> "$STUB_DIR/anylinuxfs.passphrase"
 exit 0
 STUB
   chmod +x "$STUB_DIR/anylinuxfs"
@@ -188,7 +196,9 @@ STUB
   [ "$status" -eq 0 ]
   run cat "$CALL_LOG"
   [[ "$output" == *"mount /dev/disk4"* ]] || false
-  [[ "$output" == *"--key-file"* ]]
+  [[ "$output" != *"--key-file"* ]] || false
+  run cat "$STUB_DIR/anylinuxfs.passphrase"
+  [ "$output" == "$recovery_key" ]
 }
 
 @test "interactive CLI prompt captures BitLocker credential when stdin is a terminal" {
@@ -199,6 +209,7 @@ if [[ "\$1" == "list" ]]; then
   exit 0
 fi
 echo "\$@" >> "$CALL_LOG"
+[[ -n "\${ALFS_PASSPHRASE+x}" ]] && printf '%s\n' "\$ALFS_PASSPHRASE" >> "$STUB_DIR/anylinuxfs.passphrase"
 exit 0
 STUB
   chmod +x "$STUB_DIR/anylinuxfs"
@@ -215,8 +226,10 @@ proc.wait(timeout=30)
 os.close(master)
 "
   run cat "$CALL_LOG"
-  [[ "$output" == *"--key-file"* ]] || false
-  [[ "$output" != *"test-interactive-key"* ]]
+  [[ "$output" != *"--key-file"* ]] || false
+  [[ "$output" != *"test-interactive-key"* ]] || false
+  run cat "$STUB_DIR/anylinuxfs.passphrase"
+  [ "$output" == "test-interactive-key" ]
 }
 
 
