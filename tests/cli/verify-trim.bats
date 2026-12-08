@@ -125,3 +125,35 @@ make_kept_tree() {
   run trim_python_is_virtual "$ROOT"
   [ "$status" -ne 0 ]
 }
+
+# make_default_cache <marker> — a pruned rootfs at the path this checkout's runtime contract names,
+# under a fake home, with the given rootfs.ver marker.
+make_default_cache() {
+  local home="$ROOT/home" base
+  export NTFSMAC_RUNTIME_HOME_OVERRIDE="$home"
+  base="$(bash -c 'source "$1/build/lib/lock.sh"; source "$1/cli/lib/runtime-alpine.sh"; runtime_alpine_load && runtime_alpine_cache_path "$2"' _ "$REPO_ROOT" "$home")"
+  mkdir -p "$base"
+  ROOT="$base/rootfs" make_kept_tree
+  mkdir -p "$base/rootfs/etc/apk" "$base/rootfs/lib/apk/db"
+  printf 'bash\n!python3-pyc\n' > "$base/rootfs/etc/apk/world"
+  printf 'P:bash\n' > "$base/rootfs/lib/apk/db/installed"
+  printf '%s' "$1" > "$base/rootfs.ver"
+}
+
+@test "trim_main with no --rootfs passes a cache whose marker matches this build" {
+  local expected
+  expected="$(bash -c 'source "$1/build/lib/lock.sh"; source "$1/cli/lib/runtime-alpine.sh"; runtime_alpine_load && printf %s "$ALPINE_RUNTIME_VERSION"' _ "$REPO_ROOT")"
+  [ -n "$expected" ]
+  make_default_cache "$expected"
+  run trim_main
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS  cache marker matches this build's guest profile"* ]] || false
+  [[ "$output" != *"FAIL"* ]] || false
+}
+
+@test "trim_main with no --rootfs fails a cache built by another guest profile" {
+  make_default_cache "ntfsmac-alpine-v2|guest=000000000000"
+  run trim_main
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL  cache marker does not match"* ]] || false
+}

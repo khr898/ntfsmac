@@ -129,13 +129,14 @@ trim_python_is_virtual() {
        END { exit !(found && !real) }' "$1/lib/apk/db/installed" 2>/dev/null
 }
 
-trim_default_rootfs() {
+# trim_load_runtime — loads this checkout's runtime contract (ALPINE_RUNTIME_VERSION, cache path)
+# into the current shell. Call it directly, never inside $(...): a subshell would drop the values.
+trim_load_runtime() {
   # shellcheck source=../../build/lib/lock.sh
   source "$TRIM_REPO_ROOT/build/lib/lock.sh" || return 1
   # shellcheck source=../../cli/lib/runtime-alpine.sh
   source "$TRIM_REPO_ROOT/cli/lib/runtime-alpine.sh" || return 1
-  runtime_alpine_load || return 1
-  printf '%s/rootfs\n' "$(runtime_alpine_cache_path)"
+  runtime_alpine_load
 }
 
 trim_main() {
@@ -150,7 +151,8 @@ trim_main() {
 
   local check_marker=0
   if [[ -z "$rootfs" ]]; then
-    rootfs="$(trim_default_rootfs)" || { echo "verify-trim: could not derive the runtime cache" >&2; return 1; }
+    trim_load_runtime || { echo "verify-trim: could not derive the runtime cache" >&2; return 1; }
+    rootfs="$(runtime_alpine_cache_path)/rootfs"
     check_marker=1
   fi
   if [[ ! -d "$rootfs" ]]; then
