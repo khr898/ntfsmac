@@ -27,6 +27,8 @@ source "$REPO_ROOT/cli/lib/runtime-alpine.sh"
 source "$SCRIPT_DIR/lib/patch-runtime-alpine.sh"
 # shellcheck source=lib/patch-unplug-watch.sh
 source "$SCRIPT_DIR/lib/patch-unplug-watch.sh"
+# shellcheck source=lib/patch-profile-dir.sh
+source "$SCRIPT_DIR/lib/patch-profile-dir.sh"
 
 # Same space-free-outside-repo fix as init-rootfs.sh — see build/AUDIT.md.
 CACHE_DIR="${NTFSMAC_ANYLINUXFS_CACHE_DIR:-${TMPDIR:-/tmp}/ntfsmac-build/anylinuxfs-build}"
@@ -65,6 +67,7 @@ prepare_build_copy() {
   patch_anylinuxfs_runtime_alpine "$CACHE_DIR" || return 1
   patch_vmproxy_mount_tmpfs
   patch_anylinuxfs_unplug_watch "$CACHE_DIR" || return 1
+  patch_anylinuxfs_profile_dir "$CACHE_DIR" || return 1
 
   # T13: security pins on the cache copies' Cargo.lock (sources.lock CARGO_SECURITY_PINS).
   local pins crate

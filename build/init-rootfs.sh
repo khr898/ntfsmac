@@ -32,6 +32,8 @@ source "$SCRIPT_DIR/lib/dependency-pins.sh"
 source "$REPO_ROOT/cli/lib/runtime-alpine.sh"
 # shellcheck source=lib/patch-runtime-alpine.sh
 source "$SCRIPT_DIR/lib/patch-runtime-alpine.sh"
+# shellcheck source=lib/patch-profile-dir.sh
+source "$SCRIPT_DIR/lib/patch-profile-dir.sh"
 
 # NOTE: deliberately NOT under $REPO_ROOT. This repo's own path can contain spaces
 # (e.g. when checked out on a "Windows Shared Folder" network volume), and
@@ -108,6 +110,7 @@ prepare_build_copy() {
   chmod +x "$CACHE_DIR/anylinuxfs/cc_linux"
   cp "$TRIMMED_LIST" "$CACHE_DIR/init-rootfs/default-alpine-packages.txt"
   patch_init_rootfs_runtime_alpine "$CACHE_DIR/init-rootfs" || return 1
+  patch_init_rootfs_profile_dir "$CACHE_DIR/init-rootfs" || return 1
   init_rootfs_unlink_cgo_archive "$CACHE_DIR/init-rootfs" || return 1
 }
 
