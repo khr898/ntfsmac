@@ -109,6 +109,70 @@ if text.count(old_apk_cmd) != 1:
 text = text.replace(old_apk_cmd, new_apk_cmd, 1)
 main_rs.write_text(text)
 
+cmd_mount = root / "anylinuxfs/src/cmd_mount.rs"
+text = cmd_mount.read_text()
+# T18b: forward NTFSMAC_NFSD_THREADS (1-99 only) to the guest as NFS_SERVER_THREAD_COUNT, which the
+# pinned entrypoint.sh reads. Unset or invalid: nothing is added, so the guest keeps one nfsd thread
+# per vCPU exactly as before.
+old_env = '''            env_has_passphrase = true;
+        }
+    }
+    if let Some(action) = config.get_action() {
+        action.prepare_environment(&mut env_vars)?;
+    }
+    Ok((env_vars, env_has_passphrase))
+}
+'''
+new_env = '''            env_has_passphrase = true;
+        }
+    }
+    if let Some(threads) = ntfsmac_nfsd_threads(env::var("NTFSMAC_NFSD_THREADS").ok().as_deref()) {
+        env_vars.push(BString::from(format!("NFS_SERVER_THREAD_COUNT={threads}")));
+    }
+    if let Some(action) = config.get_action() {
+        action.prepare_environment(&mut env_vars)?;
+    }
+    Ok((env_vars, env_has_passphrase))
+}
+
+// ntfsmac-nfsd-threads:begin
+/// ntfsmac: guest nfsd thread count from NTFSMAC_NFSD_THREADS. Only a plain 1-99 is accepted
+/// (no sign, spaces or leading zero); anything else is ignored and never passed to the guest.
+pub(crate) fn ntfsmac_nfsd_threads(value: Option<&str>) -> Option<u8> {
+    let value = value?;
+    let bytes = value.as_bytes();
+    if bytes.is_empty() || bytes.len() > 2 || bytes[0] == b'0' || !bytes.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    value.parse().ok()
+}
+
+#[cfg(test)]
+mod ntfsmac_nfsd_threads_tests {
+    use super::ntfsmac_nfsd_threads;
+
+    #[test]
+    fn accepts_one_to_ninety_nine() {
+        assert_eq!(ntfsmac_nfsd_threads(Some("1")), Some(1));
+        assert_eq!(ntfsmac_nfsd_threads(Some("8")), Some(8));
+        assert_eq!(ntfsmac_nfsd_threads(Some("99")), Some(99));
+    }
+
+    #[test]
+    fn rejects_everything_else() {
+        assert_eq!(ntfsmac_nfsd_threads(None), None);
+        for bad in ["", "0", "00", "01", "100", "-1", "+4", " 4", "4 ", "x", "4;", "1e1"] {
+            assert_eq!(ntfsmac_nfsd_threads(Some(bad)), None, "{bad:?}");
+        }
+    }
+}
+// ntfsmac-nfsd-threads:end
+'''
+if text.count(old_env) != 1:
+    raise SystemExit(f"build-all: HARD-STOP — expected exactly one prepare_vm_environment marker in {cmd_mount}")
+text = text.replace(old_env, new_env, 1)
+cmd_mount.write_text(text)
+
 for config_name in ("anylinuxfs.toml", "anylinuxfs-linux.toml"):
     config = root / "etc" / config_name
     text = config.read_text()
