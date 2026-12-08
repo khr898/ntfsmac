@@ -113,7 +113,7 @@ private final class SecurityFakeHelper: HelperMounting, MountSnapshotProviding, 
     private(set) var statusCalls: [String] = []
     private var mountedDevices: [String] = []
 
-    func mount(device: String, driver: FsDriver, mountPoint: String?, readOnly: Bool, performance: Bool, recoveryKey: String?) async throws -> CommandResult {
+    func mount(device: String, driver: FsDriver, mountPoint: String?, readOnly: Bool, recoveryKey: String?) async throws -> CommandResult {
         mountedDevices.append(device)
         return CommandResult(output: mountOutput, exitCode: 0)
     }

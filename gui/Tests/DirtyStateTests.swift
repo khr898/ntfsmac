@@ -13,7 +13,7 @@ private final class FakeHelper: HelperMounting {
     private(set) var recoveryKeys: [String?] = []
     var mountResult: Result<CommandResult, Error> = .success(CommandResult(output: "mounted", exitCode: 0))
 
-    func mount(device: String, driver: FsDriver, mountPoint: String?, readOnly: Bool, performance: Bool, recoveryKey: String?) async throws -> CommandResult {
+    func mount(device: String, driver: FsDriver, mountPoint: String?, readOnly: Bool, recoveryKey: String?) async throws -> CommandResult {
         mountCalls.append(device)
         recoveryKeys.append(recoveryKey)
         return try mountResult.get()
@@ -56,7 +56,7 @@ private final class BlockingHelper: HelperMounting {
     private(set) var mountCallCount = 0
     private var continuation: CheckedContinuation<CommandResult, Never>?
 
-    func mount(device: String, driver: FsDriver, mountPoint: String?, readOnly: Bool, performance: Bool, recoveryKey: String?) async throws -> CommandResult {
+    func mount(device: String, driver: FsDriver, mountPoint: String?, readOnly: Bool, recoveryKey: String?) async throws -> CommandResult {
         mountCallCount += 1
         return await withCheckedContinuation { self.continuation = $0 }
     }

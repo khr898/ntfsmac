@@ -184,10 +184,10 @@ public final class HelperClient: Sendable {
         return try await call { proxy, reply in body(proxy, grant.externalForm, reply) }
     }
 
-    public func mount(device: String, driver: FsDriver, mountPoint: String? = nil, readOnly: Bool = false, performance: Bool = false, recoveryKey: String? = nil) async throws -> CommandResult {
+    public func mount(device: String, driver: FsDriver, mountPoint: String? = nil, readOnly: Bool = false, recoveryKey: String? = nil) async throws -> CommandResult {
         guard validateDevice(device) else { throw HelperClientError.invalidDevice(device) }
         return try await authorizedCall([.mount]) { proxy, auth, reply in
-            proxy.mount(device: device, driver: driver.rawValue, mountPoint: mountPoint, readOnly: readOnly, performance: performance, recoveryKey: recoveryKey, authorization: auth, reply: reply)
+            proxy.mount(device: device, driver: driver.rawValue, mountPoint: mountPoint, readOnly: readOnly, recoveryKey: recoveryKey, authorization: auth, reply: reply)
         }
     }
 

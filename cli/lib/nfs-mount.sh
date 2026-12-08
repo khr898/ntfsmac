@@ -55,23 +55,6 @@ load_runtime_alpine_contract() {
 # produces a cryptic "command not found" from run-with-progress.sh at runtime.
 ANYLINUXFS_BIN="${NTFSMAC_ANYLINUXFS_BIN:-$(resolve_vendor_bin anylinuxfs || true)}"
 
-# nfs_mount_profile_export_opts <profile> <read_only> <ignore_perms> — the guest NFS export
-# options for an opt-in profile, or nothing to keep anylinuxfs's default (sync) export.
-# PROVISIONAL (T19): "performance" = async export only, until the T18 matrix names the measured
-# winners (next_ver/perf/throughput.md). async acknowledges writes before they reach the disk, so
-# unplugging without ejecting can lose them: opt-in only, never for read-only mounts.
-# anylinuxfs refuses --nfs-export-opts together with --ignore-permissions, so ext gets the
-# squash options --ignore-permissions would set (vmproxy main.rs) inside the one export string.
-nfs_mount_profile_export_opts() {
-  local profile="$1" read_only="$2" ignore_perms="$3"
-  [[ "$profile" == "performance" && -z "$read_only" ]] || return 0
-  if [[ -n "$ignore_perms" ]]; then
-    printf '%s\n' "rw,async,no_subtree_check,all_squash,anonuid=0,anongid=0,insecure"
-  else
-    printf '%s\n' "rw,async,no_subtree_check,no_root_squash,insecure"
-  fi
-}
-
 # nfs_mount_release_native /dev/diskXsY — `diskutil unmount` macOS's own mount of the partition.
 # Retries only while another process dissents (holds the volume open); any other failure means
 # "not mounted by macOS" and is ignored. Gives up after NTFSMAC_NATIVE_RELEASE_TRIES attempts
@@ -92,7 +75,7 @@ nfs_mount_release_native() {
   return 1
 }
 
-# run_anylinuxfs_mount <device> <fs_driver> [mount_point] [read_only] [ignore_perms] [credential] [profile]
+# run_anylinuxfs_mount <device> <fs_driver> [mount_point] [read_only] [ignore_perms] [credential]
 # <device> must already be validate_device()-checked by the caller — this function does
 # not re-validate. Only this function ever prepends "/dev/" (L6: raw /dev/-prefixed
 # input is rejected upstream; this is our own controlled construction, not user input).
@@ -124,7 +107,7 @@ run_anylinuxfs_mount() {
     return 1
   fi
 
-  local device="$1" fs_driver="${2:-}" mount_point="${3:-}" read_only="${4:-}" ignore_perms="${5:-}" credential="${6:-}" profile="${7:-}"
+  local device="$1" fs_driver="${2:-}" mount_point="${3:-}" read_only="${4:-}" ignore_perms="${5:-}" credential="${6:-}"
   local disk_ident="/dev/${device}"
 
   # Validate the exact runtime contract before changing the host's current mount state.
@@ -162,13 +145,7 @@ run_anylinuxfs_mount() {
   nfs_opts="$nfs_opts,nosuid,nodev,rsize=1048576,wsize=1048576,readahead=16"
   args+=(--nfs-options "$nfs_opts")
   [[ -n "$fs_driver" ]] && args+=(-t "$fs_driver")
-  local export_opts
-  export_opts="$(nfs_mount_profile_export_opts "$profile" "$read_only" "$ignore_perms")"
-  if [[ -n "$export_opts" ]]; then
-    args+=(--nfs-export-opts "$export_opts")
-  elif [[ -n "$ignore_perms" ]]; then
-    args+=(--ignore-permissions)
-  fi
+  [[ -n "$ignore_perms" ]] && args+=(--ignore-permissions)
 
   # Bounded + heartbeated (NTFSMAC_MOUNT_TIMEOUT, default 240s — generous: first-run download +
   # VM boot legitimately takes 1-2 min per the notice above, this just bounds a truly wedged

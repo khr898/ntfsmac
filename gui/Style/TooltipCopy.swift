@@ -9,8 +9,6 @@ public enum TooltipCopy {
         case mount
         case unmount
         case mountReadWriteAnyway
-        case performanceMode
-        case performanceBadge
         case hideSecurity
         case showSecurity
         case quit
@@ -32,10 +30,6 @@ public enum TooltipCopy {
             "Safely unmount this drive and tear down its private network"
         case .mountReadWriteAnyway:
             "Retry read/write mounting despite the unclean journal warning"
-        case .performanceMode:
-            "Faster writes; recent writes can be lost if unplugged before eject"
-        case .performanceBadge:
-            "Mounted in performance mode — eject before unplugging"
         case .hideSecurity:
             "Hide security status without changing the mount or helper"
         case .showSecurity:

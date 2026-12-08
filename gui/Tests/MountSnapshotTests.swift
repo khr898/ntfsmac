@@ -23,7 +23,6 @@ private final class SuccessfulHelper: HelperMounting {
         driver: FsDriver,
         mountPoint: String?,
         readOnly: Bool,
-        performance: Bool,
         recoveryKey: String?
     ) async throws -> CommandResult {
         CommandResult(
@@ -45,7 +44,6 @@ private final class DelayedMountHelper: HelperMounting {
         driver: FsDriver,
         mountPoint: String?,
         readOnly: Bool,
-        performance: Bool,
         recoveryKey: String?
     ) async throws -> CommandResult {
         try await Task.sleep(for: .milliseconds(150))

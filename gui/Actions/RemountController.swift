@@ -108,7 +108,7 @@ public final class RemountController: ObservableObject {
             // Always `readOnly: false` — "Mount read/write anyway" is explicitly the user
             // overriding the dirty-journal read-only fallback, never a read-only request.
             let resolvedDriver = driver ?? MountController.driverFor(drive.fsType)
-            let result = try await helper.mount(device: drive.identifier, driver: resolvedDriver, mountPoint: nil, readOnly: false, performance: false, recoveryKey: recoveryKey)
+            let result = try await helper.mount(device: drive.identifier, driver: resolvedDriver, mountPoint: nil, readOnly: false, recoveryKey: recoveryKey)
             guard result.exitCode == 0 else {
                 if result.output.contains("BITLOCKER_CREDENTIAL_REQUIRED") {
                     isAwaitingCredential = true

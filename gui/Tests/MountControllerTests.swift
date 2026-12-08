@@ -16,10 +16,8 @@ private final class FakeHelper: HelperMounting, MountSnapshotProviding {
     var unmountResult: Result<CommandResult, Error> = .success(CommandResult(output: "unmounted", exitCode: 0))
     var snapshotReadOnlyOverride: Bool?
 
-    private(set) var performanceCalls: [Bool] = []
-    func mount(device: String, driver: FsDriver, mountPoint: String?, readOnly: Bool, performance: Bool, recoveryKey: String?) async throws -> CommandResult {
+    func mount(device: String, driver: FsDriver, mountPoint: String?, readOnly: Bool, recoveryKey: String?) async throws -> CommandResult {
         lastRecoveryKey = recoveryKey
-        performanceCalls.append(performance)
         mountCalls.append((device, driver, mountPoint, readOnly))
         return try mountResult.get()
     }
@@ -361,44 +359,4 @@ private struct FakeReadOnlyChecker: MountReadOnlyChecking {
     await controller.unmount()
     #expect(controller.errorMessage == nil)
     #expect(controller.mountedDrives.count == 1)
-}
-
-@MainActor
-@Test func performanceModeIsPassedToTheHelperAndTheBadgeFollowsTheCLI() async {
-    let fake = FakeHelper()
-    fake.mountResult = .success(CommandResult(output: "mount: profile=performance\nmount: disk4s2 mounted", exitCode: 0))
-    let controller = MountController(helper: fake, readOnlyChecker: FakeReadOnlyChecker(isReadOnly: false), appState: AppState())
-
-    await controller.mount(sampleDrive, performance: true)
-
-    #expect(fake.performanceCalls == [true])
-    #expect(controller.mountedDrives.first?.isPerformance == true)
-
-    // A periodic reconcile rebuilds the rows from the snapshot; the badge must survive it.
-    await controller.reconcile(knownDrives: [sampleDrive])
-    #expect(controller.mountedDrives.first?.isPerformance == true)
-}
-
-@MainActor
-@Test func mountsDefaultToTheBalancedProfile() async {
-    let fake = FakeHelper()
-    let controller = MountController(helper: fake, readOnlyChecker: FakeReadOnlyChecker(isReadOnly: false), appState: AppState())
-
-    await controller.mount(sampleDrive)
-
-    #expect(fake.performanceCalls == [false])
-    #expect(controller.mountedDrives.first?.isPerformance == false)
-}
-
-@MainActor
-@Test func noBadgeWhenTheCLIFellBackToBalanced() async {
-    // e.g. a read-only mount: the CLI ignores --performance and prints profile=balanced.
-    let fake = FakeHelper()
-    fake.mountResult = .success(CommandResult(output: "mount: performance mode has no effect on a read-only mount\nmount: profile=balanced\nmount: disk4s2 mounted", exitCode: 0))
-    let controller = MountController(helper: fake, readOnlyChecker: FakeReadOnlyChecker(isReadOnly: false), appState: AppState())
-
-    await controller.mount(sampleDrive, readOnly: true, performance: true)
-
-    #expect(fake.performanceCalls == [true])
-    #expect(controller.mountedDrives.first?.isPerformance == false)
 }

@@ -87,17 +87,6 @@ ntfsmac help
 - `--read-only` — Client-side read-only NFS mount (`ro`).
 - `--fs-driver ntfs-3g|ntfs3` — NTFS driver choice (default: `ntfs-3g`). Ext2/3/4 drives automatically use the kernel ext4 driver.
 - `--ignore-permissions` — Maps ownership to local user (`all_squash`). Passed automatically for ext drives.
-- `--performance` — Opt-in faster writes (see **Performance mode risks** below). Off by default; ignored for read-only mounts.
-
-#### Performance mode risks
-
-`--performance` (and the GUI's **Performance mode** setting) exports the drive from the microVM
-with `async`: the VM tells macOS a write is done before ntfs-3g has written it to the disk. That
-makes large copies faster, but if the drive is unplugged, the Mac sleeps hard, or the VM stops
-before you eject, the most recent writes can be lost and the NTFS volume may need a `chkdsk` on
-Windows. Always eject (or `ntfsmac unmount`) before unplugging. Every mount prints
-`mount: profile=balanced|performance` so you can see which one is active. The profile is
-provisional until the throughput benchmarks are run; the default (balanced) mount never uses it.
 
 ### BitLocker Volumes (GUI & CLI)
 

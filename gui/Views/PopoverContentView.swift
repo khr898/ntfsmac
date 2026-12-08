@@ -281,7 +281,6 @@ public struct PopoverContentView: View {
                         drive: entry.drive,
                         isMounted: true,
                         isDirty: entry.isDirty,
-                        isPerformance: entry.isPerformance,
                         onUnmount: { Task { await mountController.unmount(driveID: entry.id) } },
                         onMountAnyway: { remountController.requestRemount() }
                     )
@@ -446,7 +445,7 @@ public struct PopoverContentView: View {
         } else {
             Task {
                 driveScanner.stopPolling()
-                await mountController.mount(drive, mountPoint: nil, readOnly: false, performance: settings.performanceMode)
+                await mountController.mount(drive, mountPoint: nil, readOnly: false)
                 driveScanner.startPolling()
             }
         }
@@ -476,7 +475,7 @@ public struct PopoverContentView: View {
                             bitLockerDrive = nil
                             Task {
                                 driveScanner.stopPolling()
-                                await mountController.mount(drive, mountPoint: nil, readOnly: false, performance: settings.performanceMode, recoveryKey: key)
+                                await mountController.mount(drive, mountPoint: nil, readOnly: false, recoveryKey: key)
                                 driveScanner.startPolling()
                             }
                         }
