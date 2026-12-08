@@ -346,6 +346,7 @@ apk --update --no-cache add %s''',
 \t}
 \tvmSetupScriptContent := fmt.Sprintf(`#!/bin/sh
 
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 NTFSMAC_GUEST_PRUNE=%s
 %s
 %s

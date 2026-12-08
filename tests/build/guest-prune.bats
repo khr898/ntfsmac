@@ -168,7 +168,8 @@ PYEOF
   run sh -n "$WORK/vm-setup.sh"
   [ "$status" -eq 0 ]
   [ "$(tail -n 1 "$WORK/vm-setup.sh")" = "ntfsmac_prune" ]
-  [ "$(sed -n 3p "$WORK/vm-setup.sh")" = "NTFSMAC_GUEST_PRUNE=1" ]
+  [ "$(sed -n 3p "$WORK/vm-setup.sh")" = "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" ]
+  [ "$(sed -n 4p "$WORK/vm-setup.sh")" = "NTFSMAC_GUEST_PRUNE=1" ]
   grep -q 'customPackages) == 0 && strings.TrimSpace(setupScript) == ""' "$WORK/main.go"
   # Only the prune section is safe to execute on the host.
   { grep -x 'NTFSMAC_GUEST_PRUNE=1' "$WORK/vm-setup.sh"; sed -n '/^# shellcheck shell=sh$/,$p' "$WORK/vm-setup.sh"; } > "$WORK/prune-section.sh"

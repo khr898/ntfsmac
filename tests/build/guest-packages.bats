@@ -28,3 +28,20 @@ teardown() {
   [[ "${lines[1]}" == *"add %s; }" ]] || false
   [ "$(( ${lines[1]%%:*} - ${lines[0]%%:*} ))" -eq 1 ]
 }
+
+@test "patched vm-setup.sh sets PATH before any apk call, so apk can re-exec itself after a self-upgrade" {
+  # vmrunner-sys boots the setup script with an empty environment. apk re-executes itself with
+  # execvp("apk") after upgrading apk-tools, and musl's default PATH has no /sbin, so without this
+  # the first boot fails with "PANIC! Failed to re-execute new apk-tools!".
+  run bash -c 'source "$1/build/lib/lock.sh"; source "$1/cli/lib/runtime-alpine.sh"; source "$1/build/lib/patch-runtime-alpine.sh"
+               runtime_alpine_load && patch_init_rootfs_runtime_alpine "$2"' _ "$REPO_ROOT" "$WORK"
+  [ "$status" -eq 0 ]
+  local path_line first_apk
+  path_line="$(grep -n '^export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin$' "$WORK/main.go" | cut -d: -f1)"
+  [ -n "$path_line" ]
+  [ "$(grep -c '^export PATH=' "$WORK/main.go")" -eq 1 ]
+  first_apk="$(grep -n '^ *apk ' "$WORK/main.go" | head -n 1 | cut -d: -f1)"
+  [ "$path_line" -lt "$first_apk" ]
+  # it is inside the generated script, right after the shebang block
+  [ "$(sed -n "$((path_line - 2))p" "$WORK/main.go")" = '	vmSetupScriptContent := fmt.Sprintf(`#!/bin/sh' ]
+}
