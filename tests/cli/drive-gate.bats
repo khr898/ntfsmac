@@ -16,6 +16,8 @@ teardown() {
 load_functions() {
   # shellcheck source=../live/drive-gate.sh
   source "$SCRIPT"
+  # The gate runs `set +e`; turn errexit back on or every [ ] check after this would be ignored.
+  set -e
 }
 
 @test "drive-gate: rejects a device name that fails the ntfsmac regex" {
@@ -125,6 +127,43 @@ load_functions() {
   touch "$WORK/replugged"
   gate_wait_for_volume ABCD-1234 1
   [ "$GATE_DISK" = "disk11s4" ]
+}
+
+@test "drive-gate: an MBR partition with no UUID is found again by its size and type" {
+  load_functions
+  diskutil() {
+    if [[ "$1 $2 $3" == "list -plist external" ]]; then
+      local id=disk10; [[ -e "$WORK/replugged" ]] && id=disk11
+      printf '<?xml version="1.0"?><plist version="1.0"><dict><key>AllDisks</key><array><string>disk4</string><string>disk4s1</string><string>%s</string><string>%ss1</string></array></dict></plist>' "$id" "$id"
+      return 0
+    fi
+    [[ "$1 $2" == "info -plist" ]] || return 1
+    case "$3" in
+      /dev/disk10s1|/dev/disk11s1) printf '<?xml version="1.0"?><plist version="1.0"><dict><key>DeviceIdentifier</key><string>%s</string><key>TotalSize</key><integer>16121856000</integer><key>Content</key><string>Windows_NTFS</string></dict></plist>' "${3#/dev/}" ;;
+      /dev/disk4s1) printf '<?xml version="1.0"?><plist version="1.0"><dict><key>DeviceIdentifier</key><string>disk4s1</string><key>TotalSize</key><integer>3300000000</integer><key>Content</key><string>Apple_APFS</string></dict></plist>' ;;
+      *) return 1 ;;
+    esac
+  }
+  GATE_DISK=disk10s1
+  run gate_disk_uuid
+  [ "$output" = "size:16121856000:Windows_NTFS" ]
+  touch "$WORK/replugged"
+  gate_wait_for_volume "size:16121856000:Windows_NTFS" 0
+  [ "$GATE_DISK" = "disk11s1" ]
+}
+
+@test "drive-gate: the size-and-type fallback refuses to guess between two matching partitions" {
+  load_functions
+  diskutil() {
+    if [[ "$1 $2 $3" == "list -plist external" ]]; then
+      printf '<?xml version="1.0"?><plist version="1.0"><dict><key>AllDisks</key><array><string>disk10s1</string><string>disk11s1</string></array></dict></plist>'
+      return 0
+    fi
+    printf '<?xml version="1.0"?><plist version="1.0"><dict><key>DeviceIdentifier</key><string>%s</string><key>TotalSize</key><integer>16121856000</integer><key>Content</key><string>Windows_NTFS</string></dict></plist>' "${3#/dev/}"
+  }
+  GATE_DISK=disk10s1
+  run gate_wait_for_volume "size:16121856000:Windows_NTFS" 0
+  [ "$status" -ne 0 ]
 }
 
 @test "drive-gate: a re-found device id that fails the ntfsmac regex is rejected" {

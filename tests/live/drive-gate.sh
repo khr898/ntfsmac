@@ -199,17 +199,47 @@ gate_plist_key() {
   /usr/bin/plutil -extract "$1" raw -o - - 2>/dev/null
 }
 
-# The partition UUID survives an unplug; the diskN number often doesn't.
+# A key that survives an unplug (the diskN number often doesn't): the partition UUID, or for an
+# MBR partition macOS can't read (BitLocker), which has none, "size:<bytes>:<partition type>".
 gate_disk_uuid() {
-  diskutil info -plist "/dev/$GATE_DISK" 2>/dev/null | gate_plist_key DiskUUID
+  local info uuid size content
+  info="$(diskutil info -plist "/dev/$GATE_DISK" 2>/dev/null)" || return 1
+  uuid="$(gate_plist_key DiskUUID <<< "$info")" || uuid=""
+  if [[ -n "$uuid" ]]; then
+    printf '%s\n' "$uuid"
+    return 0
+  fi
+  size="$(gate_plist_key TotalSize <<< "$info")" || return 1
+  content="$(gate_plist_key Content <<< "$info")" || return 1
+  [[ -n "$size" && -n "$content" ]] || return 1
+  printf 'size:%s:%s\n' "$size" "$content"
 }
 
-# Wait up to $2 seconds for the volume with partition UUID $1 to come back after a re-plug and point
-# GATE_DISK at its (possibly new) device id.
+# The device id of the one external partition matching "size:<bytes>:<type>"; fails on none or
+# more than one, so two identical drives are never mixed up.
+gate_find_by_size() {
+  local key="$1" id info found="" n=0
+  for id in $(diskutil list -plist external 2>/dev/null | /usr/bin/plutil -extract AllDisks json -o - - 2>/dev/null | tr -d '[]"' | tr ',' ' '); do
+    [[ "$id" =~ ^disk[0-9]+s[0-9]+$ ]] || continue
+    info="$(diskutil info -plist "/dev/$id" 2>/dev/null)" || continue
+    [[ "size:$(gate_plist_key TotalSize <<< "$info"):$(gate_plist_key Content <<< "$info")" == "$key" ]] || continue
+    found="$id"
+    n=$((n + 1))
+  done
+  (( n == 1 )) || return 1
+  printf '%s\n' "$found"
+}
+
+# Wait up to $2 seconds for the volume with key $1 (from gate_disk_uuid) to come back after a
+# re-plug and point GATE_DISK at its (possibly new) device id.
 gate_wait_for_volume() {
   local uuid="$1" limit="$2" i id
   for ((i = 0; i <= limit; i++)); do
-    id="$(diskutil info -plist "$uuid" 2>/dev/null | gate_plist_key DeviceIdentifier)" || id=""
+    if [[ "$uuid" == size:* ]]; then
+      id="$(gate_find_by_size "$uuid")" || id=""
+    else
+      id="$(diskutil info -plist "$uuid" 2>/dev/null | gate_plist_key DeviceIdentifier)" || id=""
+    fi
     if [[ -n "$id" ]]; then
       [[ "$id" =~ ^disk[0-9]+(s[0-9]+)?$ ]] || return 1
       GATE_DISK="$id"
@@ -226,7 +256,7 @@ gate_unplug() {
   mp="$(perf_find_mountpoint "$GATE_DISK")" || { gate_result FAIL "$GATE_DRIVER mount reported success but no NFS mount"; return; }
   gate_transport
   uuid="$(gate_disk_uuid)" || uuid=""
-  [[ -n "$uuid" ]] || { gate_result FAIL "could not read the partition UUID of $GATE_DISK"; gate_unmount; return; }
+  [[ -n "$uuid" ]] || { gate_result FAIL "could not identify $GATE_DISK well enough to find it after a re-plug"; gate_unmount; return; }
   work="$mp/.ntfsmac-gate-$(/usr/bin/uuidgen)"
   mkdir "$work" || { gate_result FAIL "$GATE_DRIVER could not create the gate folder"; return; }
   /bin/dd if=/dev/zero of="$work/big.bin" bs=1m count=4096 2>/dev/null &
