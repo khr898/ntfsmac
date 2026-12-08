@@ -265,3 +265,30 @@ STUB
   [ "$status" -ne 0 ]
   [[ "$output" != *"par_seq_write_mib_s "* ]] || false
 }
+
+@test "perf-measure: an idle run records no workload" {
+  run bash "$SCRIPT" --disk disk4s2 --scenario idle --duration 1 --out "$STUB_DIR/runs.jsonl"
+  [ "$status" -eq 0 ]
+  line="$(cat "$STUB_DIR/runs.jsonl")"
+  assert_valid_json "$line"
+  [[ "$line" == *'"workload":null'* ]] || false
+}
+
+@test "perf-measure: throughput runs record the workload size, defaults and overrides" {
+  load_functions
+  unset NTFSMAC_PERF_SEQ_MIB NTFSMAC_PERF_SMALL_COUNT
+  [ "$(perf_workload_json 1 0)" = '{"seq_mib":2048,"small_count":5000,"parallel":null}' ]
+  export NTFSMAC_PERF_SEQ_MIB=512 NTFSMAC_PERF_SMALL_COUNT=1000
+  [ "$(perf_workload_json 1 4)" = '{"seq_mib":512,"small_count":1000,"parallel":4}' ]
+  [ "$(perf_workload_json 0 0)" = 'null' ]
+}
+
+@test "perf-measure: rejects workload size overrides that are not positive integers" {
+  NTFSMAC_PERF_SEQ_MIB=0 run bash "$SCRIPT" --disk disk4s2 --scenario t --duration 1 --throughput --out "$STUB_DIR/runs.jsonl"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"NTFSMAC_PERF_SEQ_MIB"* ]] || false
+  NTFSMAC_PERF_SMALL_COUNT='5;rm' run bash "$SCRIPT" --disk disk4s2 --scenario t --duration 1 --throughput --out "$STUB_DIR/runs.jsonl"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"NTFSMAC_PERF_SMALL_COUNT"* ]] || false
+  [ ! -e "$STUB_DIR/runs.jsonl" ]
+}

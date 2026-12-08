@@ -58,6 +58,24 @@ perf_validate_args() {
   fi
 }
 
+# perf_validate_workload — exits 2 unless the NTFSMAC_PERF_SEQ_MIB / NTFSMAC_PERF_SMALL_COUNT
+# overrides (smaller workloads for slow drives such as USB sticks) are positive integers.
+perf_validate_workload() {
+  local name value
+  for name in NTFSMAC_PERF_SEQ_MIB NTFSMAC_PERF_SMALL_COUNT; do
+    value="${!name-}"
+    [[ -z "$value" || "$value" =~ ^[1-9][0-9]{0,5}$ ]] || perf_die "invalid $name (positive integer)"
+  done
+}
+
+# perf_workload_json throughput parallel — the workload size a run used, or null for idle runs,
+# so runs with different sizes are never compared by mistake.
+perf_workload_json() {
+  if (( $1 == 0 && $2 == 0 )); then printf 'null'; return; fi
+  printf '{"seq_mib":%s,"small_count":%s,"parallel":%s}' "${NTFSMAC_PERF_SEQ_MIB:-2048}" \
+    "${NTFSMAC_PERF_SMALL_COUNT:-5000}" "$( (( $2 )) && printf '%s' "$2" || printf 'null')"
+}
+
 # perf_find_mountpoint disk — prints the mount point of the ntfsmac NFS mount for that device, or
 # returns 1. ntfsmac mounts are served by `<disk>.local` (optionally `<disk>-N.local`); a mount
 # point that only looks similar, or a non-NFS mount, is refused.
@@ -432,6 +450,7 @@ perf_main() {
   done
   [[ -n "$disk" && -n "$scenario" ]] || { perf_usage >&2; perf_die "--disk and --scenario are required"; }
   perf_validate_args "$disk" "$scenario" "$duration" "$interval"
+  perf_validate_workload
   [[ "${NTFSMAC_PERF_PLATFORM_OVERRIDE-$(uname -s)}" == "Darwin" ]] || perf_die "macOS is required"
   [[ "$(id -u)" -ne 0 ]] || perf_die "run as your user, not root (sudo is asked for only where needed)"
 
@@ -494,6 +513,7 @@ perf_main() {
     "$(perf_json_number "$(perf_krun_setting num_vcpus)")" \
     "$(perf_json_number "$(perf_krun_setting ram_size_mib)")" \
     "$(perf_json_string "$(perf_drive_model "$disk")")")"
+  line+="\"workload\":$(perf_workload_json "$throughput" "$parallel"),"
   line+="\"processes\":$(perf_processes_json <<< "$aggregate"),"
   line+="\"metrics\":$(perf_metrics_json <<< "$metrics"),"
   line+='"guest_mem":null}'
