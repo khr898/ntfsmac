@@ -44,12 +44,14 @@ teardown() { rm -rf "$WORK"; }
   grep -qF '"$cli_stage/build/guest.lock"' "$REPO_ROOT/build/package-app.sh"
   grep -qF 'build/lib/guest-artifact.sh' "$REPO_ROOT/build.command"
   grep -qF 'build/guest.lock' "$REPO_ROOT/build.command"
-  grep -qF 'build/guest.lock' "$REPO_ROOT/.github/workflows/package-dmg.yml"
-  grep -qF 'build/lib/guest-artifact.sh' "$REPO_ROOT/.github/workflows/package-dmg.yml"
 }
 
 @test "guest artifact: the GPL source bundle never goes into the CLI tarball or the app" {
   grep -qF -- "--exclude 'vendor/guest/ntfsmac-guest-source*'" "$REPO_ROOT/build.command"
-  grep -qF -- "--exclude 'vendor/guest/ntfsmac-guest-source*'" "$REPO_ROOT/.github/workflows/package-dmg.yml"
   ! grep -q 'ntfsmac-guest-source' "$REPO_ROOT/build/package-app.sh"
+}
+
+@test "guest artifact: releases are built on a Mac, so no workflow packages one without the guest" {
+  [ ! -e "$REPO_ROOT/.github/workflows/package-dmg.yml" ]
+  ! grep -rqE 'package-app\.sh|make-dmg\.sh' "$REPO_ROOT/.github/workflows" || false
 }
