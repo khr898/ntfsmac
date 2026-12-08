@@ -156,30 +156,46 @@ gate_ro() {
   fi
 }
 
-# Wait up to $1 seconds for /dev/$GATE_DISK to come back after a re-plug; macOS can take a few
-# seconds to re-probe the partitions after the user presses Enter.
 # Print a >>> prompt and wait for Enter, first discarding anything typed while the previous step
-# ran, so a stray Enter can't skip the unplug or re-plug.
+# ran, so a stray Enter can't skip the unplug or re-plug. macOS bash 3.2 takes whole seconds only.
 gate_prompt() {
-  while read -r -t 0.1 _; do :; done
+  while read -r -t 1 _; do :; done
   printf '\n>>> %s ' "$1" >&2
   read -r _
 }
 
-gate_wait_for_device() {
-  local limit="$1" i
+gate_plist_key() {
+  /usr/bin/plutil -extract "$1" raw -o - - 2>/dev/null
+}
+
+# The partition UUID survives an unplug; the diskN number often doesn't.
+gate_disk_uuid() {
+  diskutil info -plist "/dev/$GATE_DISK" 2>/dev/null | gate_plist_key DiskUUID
+}
+
+# Wait up to $2 seconds for the volume with partition UUID $1 to come back after a re-plug and point
+# GATE_DISK at its (possibly new) device id.
+gate_wait_for_volume() {
+  local uuid="$1" limit="$2" i id
   for ((i = 0; i <= limit; i++)); do
-    [[ -e "${GATE_DEV_ROOT:-/dev}/$GATE_DISK" ]] && return 0
+    id="$(diskutil info -plist "$uuid" 2>/dev/null | gate_plist_key DeviceIdentifier)" || id=""
+    if [[ -n "$id" ]]; then
+      [[ "$id" =~ ^disk[0-9]+(s[0-9]+)?$ ]] || return 1
+      GATE_DISK="$id"
+      return 0
+    fi
     (( i < limit )) && sleep 1
   done
   return 1
 }
 
 gate_unplug() {
-  local mp work writer i cleared=0
+  local mp work writer i uuid cleared=0
   gate_mount || { gate_result FAIL "$GATE_DRIVER mount"; return; }
   mp="$(perf_find_mountpoint "$GATE_DISK")" || { gate_result FAIL "$GATE_DRIVER mount reported success but no NFS mount"; return; }
   gate_transport
+  uuid="$(gate_disk_uuid)" || uuid=""
+  [[ -n "$uuid" ]] || { gate_result FAIL "could not read the partition UUID of $GATE_DISK"; gate_unmount; return; }
   work="$mp/.ntfsmac-gate-$(/usr/bin/uuidgen)"
   mkdir "$work" || { gate_result FAIL "$GATE_DRIVER could not create the gate folder"; return; }
   /bin/dd if=/dev/zero of="$work/big.bin" bs=1m count=4096 2>/dev/null &
@@ -188,17 +204,20 @@ gate_unplug() {
   gate_prompt "A 4 GiB write is running. UNPLUG the drive now, then press Enter."
   wait "$writer" 2>/dev/null
   gate_result PASS "the Mac kept running through the unplug (no panic)"
-  for ((i = 0; i < 60; i++)); do
+  # With deadtimeout=45 and timeo=10s x retrans=3 the stalled writer alone can take ~90s to give up,
+  # so allow 180s before calling the soft mount stuck.
+  for ((i = 0; i < 180; i++)); do
     if ! gate_mounted; then cleared=1; break; fi
     sleep 1
   done
   if (( cleared )); then
     gate_result PASS "the NFS mount cleared within ${i}s of the unplug"
   else
-    gate_result FAIL "the NFS mount was still listed 60s after the unplug"
+    gate_result FAIL "the NFS mount was still listed 180s after the unplug"
   fi
   gate_prompt "PLUG the drive back in, wait for it to appear, then press Enter."
-  gate_wait_for_device 60 || { gate_result FAIL "$GATE_DISK did not reappear within 60s of the re-plug"; return; }
+  gate_wait_for_volume "$uuid" 60 || { gate_result FAIL "the volume did not reappear within 60s of the re-plug"; return; }
+  printf 'drive-gate: re-plugged volume is %s\n' "$GATE_DISK"
   "$GATE_NTFSMAC" unmount "$GATE_DISK" >/dev/null 2>&1 || true
   gate_mount || { gate_result FAIL "$GATE_DRIVER remount after re-plug"; return; }
   mp="$(perf_find_mountpoint "$GATE_DISK")" || { gate_result FAIL "$GATE_DRIVER remount: no NFS mount"; return; }

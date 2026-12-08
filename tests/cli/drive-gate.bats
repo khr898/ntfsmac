@@ -105,21 +105,39 @@ load_functions() {
   [[ "$output" == *"NTFSMAC_GATE_NTFSMAC_BIN"* ]] || false
 }
 
-@test "drive-gate: waits for the re-plugged device node before remounting, up to a limit" {
+@test "drive-gate: after a re-plug, finds the volume again by its partition UUID even if renumbered" {
   load_functions
-  GATE_DISK=disk4s2
-  GATE_DEV_ROOT="$WORK/dev"
-  mkdir -p "$GATE_DEV_ROOT"
-  run gate_wait_for_device 2
+  diskutil() {
+    [[ "$1 $2" == "info -plist" ]] || return 1
+    case "$3" in
+      /dev/disk10s4|ABCD-1234)
+        [[ -e "$WORK/replugged" || "$3" == /dev/disk10s4 ]] || return 1
+        local id=disk10s4; [[ -e "$WORK/replugged" ]] && id=disk11s4
+        printf '<?xml version="1.0"?><plist version="1.0"><dict><key>DeviceIdentifier</key><string>%s</string><key>DiskUUID</key><string>ABCD-1234</string></dict></plist>' "$id" ;;
+      *) return 1 ;;
+    esac
+  }
+  GATE_DISK=disk10s4
+  run gate_disk_uuid
+  [ "$output" = "ABCD-1234" ]
+  run gate_wait_for_volume ABCD-1234 1
   [ "$status" -ne 0 ]
-  touch "$GATE_DEV_ROOT/disk4s2"
-  run gate_wait_for_device 2
-  [ "$status" -eq 0 ]
+  touch "$WORK/replugged"
+  gate_wait_for_volume ABCD-1234 1
+  [ "$GATE_DISK" = "disk11s4" ]
 }
 
-@test "drive-gate: a prompt discards keys typed earlier and waits for a fresh Enter" {
+@test "drive-gate: a re-found device id that fails the ntfsmac regex is rejected" {
   load_functions
+  diskutil() { printf '<?xml version="1.0"?><plist version="1.0"><dict><key>DeviceIdentifier</key><string>disk1s1;x</string></dict></plist>'; }
+  GATE_DISK=disk10s4
+  run gate_wait_for_volume ABCD-1234 0
+  [ "$status" -ne 0 ]
+}
+
+@test "drive-gate: a prompt discards keys typed earlier and waits for a fresh Enter (macOS bash 3.2)" {
   # Two stale Enters are already waiting; after the drain nothing is left, so the prompt's read hits EOF.
-  run bash -c 'source "$1"; gate_prompt "PLUG" 2>/dev/null; echo "rc=$?"' _ "$SCRIPT" <<< $'\n\n'
+  run /bin/bash -c 'source "$1"; gate_prompt "PLUG" 2>&1; echo "rc=$?"' _ "$SCRIPT" <<< $'\n\n'
   [[ "$output" == *"rc=1"* ]] || false
+  [[ "$output" != *"invalid"* ]] || false
 }
