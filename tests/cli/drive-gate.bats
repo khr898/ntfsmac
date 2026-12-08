@@ -93,3 +93,14 @@ load_functions() {
   GATE_DRIVER=ntfs-3g run gate_read_existing "$mp"
   [[ "$output" == "PASS  ntfs-3g reads existing files (5 checked)" ]] || false
 }
+
+@test "drive-gate: refuses when two different ntfsmac installs are on PATH and none is chosen" {
+  mkdir -p "$WORK/a" "$WORK/b"
+  printf '#!/bin/sh\nexit 0\n' > "$WORK/a/ntfsmac"
+  printf '#!/bin/sh\nexit 1\n' > "$WORK/b/ntfsmac"
+  chmod +x "$WORK/a/ntfsmac" "$WORK/b/ntfsmac"
+  NTFSMAC_GATE_EUID=501 PATH="$WORK/a:$WORK/b:/usr/bin:/bin" run bash "$SCRIPT" --disk disk4s2
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"more than one ntfsmac"* ]] || false
+  [[ "$output" == *"NTFSMAC_GATE_NTFSMAC_BIN"* ]] || false
+}

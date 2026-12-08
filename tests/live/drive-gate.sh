@@ -215,8 +215,16 @@ gate_main() {
   [[ "$GATE_DRIVER" == "ntfs-3g" || "$GATE_DRIVER" == "ntfs3" ]] || gate_die "invalid --fs-driver (ntfs-3g or ntfs3)"
   [[ "$mode" == "rw" || "$mode" == "ro" || "$mode" == "unplug" ]] || gate_die "invalid --mode (rw, ro or unplug)"
   [[ "${NTFSMAC_GATE_EUID:-$(id -u)}" -ne 0 ]] || gate_die "run as your user, not root (ntfsmac asks for the password itself)"
+  if [[ -z "${NTFSMAC_GATE_NTFSMAC_BIN:-}" ]]; then
+    # Two installs (e.g. an old Homebrew formula and install.sh's /usr/local/bin) would silently
+    # gate whichever comes first on PATH, so make the user pick one.
+    local found
+    found="$(type -ap ntfsmac | while IFS= read -r p; do realpath "$p"; done | sort -u | wc -l | tr -d ' ')"
+    (( found <= 1 )) || gate_die "more than one ntfsmac is on PATH; set NTFSMAC_GATE_NTFSMAC_BIN to the one to test"
+  fi
   GATE_NTFSMAC="${NTFSMAC_GATE_NTFSMAC_BIN:-$(command -v ntfsmac || true)}"
   [[ -x "$GATE_NTFSMAC" ]] || gate_die "ntfsmac is not installed"
+  printf 'drive-gate: using %s\n' "$GATE_NTFSMAC"
   gate_mounted && gate_die "$GATE_DISK is already mounted by ntfsmac; unmount it first"
 
   GATE_MODE="$mode"
