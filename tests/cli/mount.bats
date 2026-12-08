@@ -331,7 +331,8 @@ STUB
   run "$SCRIPT" disk2s1
   [ "$status" -eq 0 ]
   [[ "$output" != *"first run"* ]]
-  [[ "$output" == *"legacy Alpine cache detected and preserved"* ]]
+  [[ "$output" == *"guest runtime is missing"* ]]
+  [[ "$output" == *"one-time, ~1-2 min"* ]]
 }
 
 @test "treats a false 'success' as failure when anylinuxfs exits 0 but no NFS mount actually exists" {

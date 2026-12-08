@@ -84,7 +84,9 @@ make_initialized_cache() {
   mkdir -p "$TEST_HOME/.anylinuxfs/alpine/rootfs"
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"legacy Alpine cache detected and preserved"* ]] || false
+  [[ "$output" == *"guest runtime is missing"* ]] || false
+  [[ "$output" == *"one-time, ~1-2 min"* ]] || false
+  [[ "$output" == *"older anylinuxfs cache is kept"* ]] || false
   [ -d "$TEST_HOME/.anylinuxfs/alpine/rootfs" ]
   [ ! -e "$(runtime_alpine_cache_path "$TEST_HOME")" ]
 }

@@ -222,7 +222,7 @@ runtime_alpine_prepare_cache() {
       echo "mount: first run — downloading and initializing pinned Alpine ${ALPINE_RUNTIME_TAG} (one-time, ~1-2 min)..." >&2
       ;;
     migration_available)
-      echo "mount: legacy Alpine cache detected and preserved; initializing pinned Alpine ${ALPINE_RUNTIME_TAG} side-by-side for safe rollback" >&2
+      echo "mount: ntfsmac's guest runtime is missing — downloading and setting up pinned Alpine ${ALPINE_RUNTIME_TAG} (one-time, ~1-2 min); the older anylinuxfs cache is kept for rollback" >&2
       ;;
     mismatch|incomplete|invalid)
       runtime_alpine_preserve_cache "$base" || return 1
