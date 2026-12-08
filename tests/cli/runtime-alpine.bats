@@ -350,3 +350,94 @@ make_superseded_caches() {
   run runtime_alpine_read_config_proxy "$TEST_HOME"
   [ "$output" = "http://proxy.example:3128" ]
 }
+
+# --- T16c: the guest ships with ntfsmac and is unpacked offline on first use ---------------------
+
+make_guest_archive() {
+  local src="$TEST_HOME/guest-src" dir="$TEST_HOME/shipped"
+  mkdir -p "$src/rootfs/bin" "$src/rootfs/usr/sbin" "$src/rootfs/usr/local/bin" "$src/rootfs/etc" "$dir"
+  printf '%s' "${1:-$ALPINE_RUNTIME_VERSION}" > "$src/rootfs.ver"
+  : > "$src/rootfs/bin/bash"; : > "$src/rootfs/usr/sbin/rpc.nfsd"
+  : > "$src/rootfs/usr/local/bin/entrypoint.sh"; : > "$src/rootfs/vmproxy"
+  printf 'rpc_pipefs\nnfsd\n' > "$src/rootfs/etc/fstab"
+  xattr -w user.containers.override_stat "0:0:0100755" "$src/rootfs/bin/bash"
+  /usr/bin/tar -c --xattrs --zstd -f "$dir/guest.tar.zst" -C "$src" ./rootfs.ver ./rootfs
+  printf 'GUEST_ARCHIVE=guest.tar.zst\nGUEST_ARCHIVE_SHA256=%s\nGUEST_RUNTIME_VERSION=%s\n' \
+    "$(shasum -a 256 "$dir/guest.tar.zst" | cut -d' ' -f1)" "$ALPINE_RUNTIME_VERSION" > "$dir/guest.lock"
+  export NTFSMAC_GUEST_ARCHIVE_DIR="$dir"
+}
+
+@test "first use unpacks the shipped guest offline: no download, complete cache, xattrs kept" {
+  make_guest_archive
+  local failing_tools
+  failing_tools="$TEST_HOME/failing"
+  mkdir -p "$failing_tools"
+  for tool in curl init-rootfs; do printf '#!/bin/bash\nexit 99\n' > "$failing_tools/$tool"; chmod +x "$failing_tools/$tool"; done
+  PATH="$failing_tools:$PATH" run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"bundled guest"* ]] || false
+  [[ "$output" != *"download"* ]] || false
+  [ "$(runtime_alpine_cache_state "$TEST_HOME")" = "initialized" ]
+  [ "$(xattr -p user.containers.override_stat "$(runtime_alpine_cache_path "$TEST_HOME")/rootfs/bin/bash")" = "0:0:0100755" ]
+  [ -z "$(find "$PROFILE" -maxdepth 1 -name '.unpack-*')" ]
+}
+
+@test "a shipped guest whose sha256 doesn't match fails closed and leaves nothing behind" {
+  make_guest_archive
+  printf 'x' >> "$NTFSMAC_GUEST_ARCHIVE_DIR/guest.tar.zst"
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"does not match"* ]] || false
+  [ ! -e "$(runtime_alpine_cache_path "$TEST_HOME")" ]
+  [ -z "$(find "$PROFILE" -maxdepth 1 -name '.unpack-*')" ]
+}
+
+@test "a shipped guest built for another runtime version fails closed" {
+  make_guest_archive
+  sed -i '' 's/^GUEST_RUNTIME_VERSION=.*/GUEST_RUNTIME_VERSION=other/' "$NTFSMAC_GUEST_ARCHIVE_DIR/guest.lock"
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -ne 0 ]
+  [ ! -e "$(runtime_alpine_cache_path "$TEST_HOME")" ]
+}
+
+@test "an archive whose contents are not a complete guest fails closed" {
+  make_guest_archive "ntfsmac-alpine-v2|wrong"
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -ne 0 ]
+  [ ! -e "$(runtime_alpine_cache_path "$TEST_HOME")" ]
+  [ -z "$(find "$PROFILE" -maxdepth 1 -name '.unpack-*')" ]
+}
+
+@test "a guest lock without its archive fails closed instead of downloading" {
+  make_guest_archive
+  rm "$NTFSMAC_GUEST_ARCHIVE_DIR/guest.tar.zst"
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -ne 0 ]
+}
+
+@test "an incompatible cache is set aside, replaced by the shipped guest, then cleaned up" {
+  make_guest_archive
+  local base
+  base="$(runtime_alpine_cache_path "$TEST_HOME")"
+  mkdir -p "$base/rootfs"
+  printf 'wrong' > "$base/rootfs.ver"
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -eq 0 ]
+  [ "$(runtime_alpine_cache_state "$TEST_HOME")" = "initialized" ]
+  [[ "$output" == *"preserved the incompatible"* ]] || false
+  # once the new guest is verified, the preserved copy is superseded and removed (D10)
+  ! compgen -G "${base}.preserved-*" >/dev/null
+}
+
+@test "with no guest shipped (a source checkout) the network first boot stays available" {
+  export NTFSMAC_GUEST_ARCHIVE_DIR="$TEST_HOME/none"
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"first run"* ]] || false
+}
+
+@test "the archive location override is ignored as root" {
+  make_guest_archive
+  NTFSMAC_TEST_EUID=0 run runtime_alpine_guest_dir
+  [ "$output" != "$NTFSMAC_GUEST_ARCHIVE_DIR" ]
+}

@@ -276,7 +276,7 @@ runtime_alpine_remove_legacy() {
 
 # Prints one fixed, privacy-safe state token. It never prints paths or cache contents.
 runtime_alpine_cache_state() {
-  local runtime_home="${1:-}" base marker fstab
+  local runtime_home="${1:-}" base
   if [[ -z "$runtime_home" ]]; then
     runtime_home="$(runtime_alpine_resolve_home)"
   fi
@@ -290,6 +290,13 @@ runtime_alpine_cache_state() {
     fi
     return 0
   fi
+  runtime_alpine_dir_state "$base"
+}
+
+# runtime_alpine_dir_state <cache dir> — the same checks anylinuxfs makes before it skips its own
+# first-boot setup (vm_image.rs init_rootfs): a dir passing them is used as-is, offline.
+runtime_alpine_dir_state() {
+  local base="$1" marker fstab required
   if [[ -L "$base" || ! -d "$base" ]]; then
     printf 'invalid\n'
     return 0
@@ -367,6 +374,67 @@ runtime_alpine_cleanup_superseded() {
   return 0
 }
 
+# The guest archive this install ships (T16c): <install tree>/guest/{guest.tar.zst,guest.lock},
+# next to lib/. NTFSMAC_GUEST_ARCHIVE_DIR overrides it for tests, never as root.
+runtime_alpine_guest_dir() {
+  local euid="${NTFSMAC_TEST_EUID:-${EUID:-$(id -u)}}"
+  if [[ "$euid" -ne 0 && -n "${NTFSMAC_GUEST_ARCHIVE_DIR:-}" ]]; then
+    printf '%s\n' "$NTFSMAC_GUEST_ARCHIVE_DIR"
+  else
+    printf '%s\n' "$_RUNTIME_ALPINE_LIB_DIR/../guest"
+  fi
+}
+
+_runtime_alpine_guest_lock_get() {
+  awk -F= -v key="$2" '$1 == key { sub(/^[^=]*=/, ""); print; exit }' "$1"
+}
+
+# runtime_alpine_unpack_guest <home> — 0 = the shipped guest is now the current cache; 2 = this
+# install ships no guest (a source checkout: anylinuxfs's network first boot still works);
+# 1 = a shipped guest failed a check (fails closed: never a silent network fallback). Unpacks as
+# the user into a temp dir in the profile folder, checks it like anylinuxfs would, then renames
+# it into place (same volume, atomic). Nothing is left behind on failure.
+runtime_alpine_unpack_guest() {
+  local home="$1" dir archive lock want_sum want_version sum profile base tmp
+  dir="$(runtime_alpine_guest_dir)"
+  archive="$dir/guest.tar.zst"
+  lock="$dir/guest.lock"
+  if [[ ! -e "$archive" && ! -e "$lock" ]]; then
+    return 2
+  fi
+  if [[ ! -f "$archive" || -L "$archive" || ! -f "$lock" || -L "$lock" ]]; then
+    echo "mount: FATAL — the bundled guest is incomplete (reinstall ntfsmac)" >&2
+    return 1
+  fi
+  want_sum="$(_runtime_alpine_guest_lock_get "$lock" GUEST_ARCHIVE_SHA256)"
+  want_version="$(_runtime_alpine_guest_lock_get "$lock" GUEST_RUNTIME_VERSION)"
+  if [[ "$want_version" != "$ALPINE_RUNTIME_VERSION" ]]; then
+    echo "mount: FATAL — the bundled guest was built for a different ntfsmac runtime (reinstall ntfsmac)" >&2
+    return 1
+  fi
+  sum="$(shasum -a 256 "$archive" 2>/dev/null | cut -d' ' -f1)"
+  if [[ ! "$want_sum" =~ ^[0-9a-f]{64}$ || "$sum" != "$want_sum" ]]; then
+    echo "mount: FATAL — the bundled guest does not match its recorded sha256 (reinstall ntfsmac)" >&2
+    return 1
+  fi
+
+  profile="$(runtime_alpine_profile_dir "$home")"
+  base="$(runtime_alpine_cache_path "$home")"
+  if [[ -e "$base" || -L "$base" ]]; then
+    echo "mount: FATAL — refusing to unpack the bundled guest over an existing cache" >&2
+    return 1
+  fi
+  tmp="$(_runtime_alpine_as_owner "$home" /usr/bin/mktemp -d "$profile/.unpack-XXXXXX")" || return 1
+  if _runtime_alpine_as_owner "$home" /usr/bin/tar -x --xattrs -f "$archive" -C "$tmp" \
+      && [[ "$(runtime_alpine_dir_state "$tmp")" == initialized ]] \
+      && _runtime_alpine_as_owner "$home" /bin/mv "$tmp" "$base"; then
+    return 0
+  fi
+  _runtime_alpine_as_owner "$home" /bin/rm -rf -- "$tmp" || true
+  echo "mount: FATAL — the bundled guest could not be unpacked into a complete guest (reinstall ntfsmac)" >&2
+  return 1
+}
+
 # Prepares only the application-owned cache immediately before a mount. An incompatible cache is
 # moved aside, never overwritten; superseded caches are removed only once the current one is verified
 # complete and no VM runs (runtime_alpine_cleanup_superseded). New/legacy caches are left untouched until anylinuxfs performs the related mount
@@ -387,15 +455,34 @@ runtime_alpine_prepare_cache() {
       runtime_alpine_cleanup_superseded "$runtime_home" || true
       runtime_alpine_remove_legacy "$runtime_home" || true
       ;;
-    not_initialized)
-      echo "mount: first run — downloading and initializing pinned Alpine ${ALPINE_RUNTIME_TAG} (one-time, ~1-2 min)..." >&2
-      ;;
-    migration_available)
-      echo "mount: ntfsmac's guest runtime is missing — downloading and setting up pinned Alpine ${ALPINE_RUNTIME_TAG} (one-time, ~1-2 min); the old ~/.anylinuxfs cache is removed once it works" >&2
-      ;;
-    mismatch|incomplete|invalid)
-      runtime_alpine_preserve_cache "$base" || return 1
-      echo "mount: initializing pinned Alpine ${ALPINE_RUNTIME_TAG}; interrupted runs can be retried without touching preserved caches" >&2
+    not_initialized|migration_available|mismatch|incomplete|invalid)
+      if [[ "$state" == mismatch || "$state" == incomplete || "$state" == invalid ]]; then
+        runtime_alpine_preserve_cache "$base" || return 1
+      fi
+      local unpack=0
+      runtime_alpine_unpack_guest "$runtime_home" || unpack=$?
+      case "$unpack" in
+        0)
+          echo "mount: set up the bundled guest (Alpine ${ALPINE_RUNTIME_TAG}, offline)" >&2
+          runtime_alpine_cleanup_superseded "$runtime_home" || true
+          runtime_alpine_remove_legacy "$runtime_home" || true
+          ;;
+        2)
+          # No guest shipped with this tree (source checkout): anylinuxfs's own first boot.
+          case "$state" in
+            not_initialized)
+              echo "mount: first run — downloading and initializing pinned Alpine ${ALPINE_RUNTIME_TAG} (one-time, ~1-2 min)..." >&2
+              ;;
+            migration_available)
+              echo "mount: ntfsmac's guest runtime is missing — downloading and setting up pinned Alpine ${ALPINE_RUNTIME_TAG} (one-time, ~1-2 min); the old ~/.anylinuxfs cache is removed once it works" >&2
+              ;;
+            *)
+              echo "mount: initializing pinned Alpine ${ALPINE_RUNTIME_TAG}; interrupted runs can be retried without touching preserved caches" >&2
+              ;;
+          esac
+          ;;
+        *) return 1 ;;
+      esac
       ;;
     *)
       echo "mount: FATAL — unknown Alpine runtime cache state" >&2
