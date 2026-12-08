@@ -58,12 +58,13 @@ gate_mount() {
   "$GATE_NTFSMAC" "${args[@]}" >/dev/null
 }
 
-# A fresh volume is often briefly busy (Finder or Spotlight opening it), so retry a few times.
+# A freshly mounted volume is often busy for a while (Finder opens a window on it and holds the
+# directory while it lists it; seen live after a re-plug), so retry for up to ~45s.
 gate_unmount() {
   local try
-  for try in 1 2 3; do
-    "$GATE_NTFSMAC" unmount "$GATE_DISK" >/dev/null && return 0
-    (( try < 3 )) && sleep "${GATE_RETRY_DELAY:-5}"
+  for try in 1 2 3 4 5 6 7 8 9 10; do
+    "$GATE_NTFSMAC" unmount "$GATE_DISK" >/dev/null 2>&1 && return 0
+    (( try < 10 )) && sleep "${GATE_RETRY_DELAY:-5}"
   done
   return 1
 }
