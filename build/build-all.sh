@@ -256,7 +256,9 @@ main() {
   "$REPO_ROOT/build/fetch-prebuilt.sh" || { echo "build-all: HARD-STOP — fetch-prebuilt.sh failed" >&2; exit 1; }
   # gvproxy is no longer built (ntfsmac mounts are vmnet-only); drop a copy an older build left.
   rm -f "$REPO_ROOT/vendor/bin/gvproxy"
-  "$REPO_ROOT/build/init-rootfs.sh" || true  # non-fatal: see build/AUDIT.md — vmproxy-embed gap resolves after this unit builds vmproxy
+  # init-rootfs.sh tolerates the missing vmproxy on this first run by itself (run_init_rootfs);
+  # a non-zero exit here is a real failure (digest, pins, cargo/go build, signing).
+  "$REPO_ROOT/build/init-rootfs.sh" || { echo "build-all: HARD-STOP — init-rootfs.sh failed" >&2; exit 1; }
 
   prepare_build_copy || exit 1
 
@@ -271,7 +273,7 @@ main() {
   run_tests || exit 1
 
   echo "build-all: re-running init-rootfs.sh now that vendor/bin/vmproxy exists, to complete rootfs assembly"
-  "$REPO_ROOT/build/init-rootfs.sh" || echo "build-all: WARN — init-rootfs.sh re-run (with vmproxy staged) did not complete cleanly; inspect its output" >&2
+  "$REPO_ROOT/build/init-rootfs.sh" || { echo "build-all: HARD-STOP — init-rootfs.sh re-run (with vmproxy staged) failed" >&2; exit 1; }
 
   echo "build-all: done — $BIN_DIR/anylinuxfs, $BIN_DIR/vmproxy"
 }

@@ -38,3 +38,12 @@ setup() {
   done
   [ "$found" -eq 1 ] || skip "no built binaries in vendor/bin"
 }
+
+@test "init-rootfs's Rust staticlib (vmrunner-sys) remaps HOME and the build directory too" {
+  run grep -E 'cargo build --release --no-default-features --config "\$\(vmrunner_release_config\)"' "$REPO_ROOT/build/init-rootfs.sh"
+  [ "$status" -eq 0 ]
+  run bash -c 'eval "$(sed -n "/^vmrunner_release_config()/,/^}/p" "$1/build/init-rootfs.sh")"
+               HOME=/Users/someone CACHE_DIR=/tmp/cache vmrunner_release_config' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  [ "$output" = 'target.aarch64-apple-darwin.rustflags=["--remap-path-prefix=/Users/someone=~","--remap-path-prefix=/tmp/cache=/build"]' ]
+}

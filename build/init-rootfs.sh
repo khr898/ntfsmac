@@ -107,13 +107,39 @@ prepare_build_copy() {
   cp "$REPO_ROOT/vendor/src/anylinuxfs/anylinuxfs/cc_linux" "$CACHE_DIR/anylinuxfs/cc_linux"
   chmod +x "$CACHE_DIR/anylinuxfs/cc_linux"
   cp "$TRIMMED_LIST" "$CACHE_DIR/init-rootfs/default-alpine-packages.txt"
-  patch_init_rootfs_runtime_alpine "$CACHE_DIR/init-rootfs"
+  patch_init_rootfs_runtime_alpine "$CACHE_DIR/init-rootfs" || return 1
+  init_rootfs_unlink_cgo_archive "$CACHE_DIR/init-rootfs" || return 1
+}
+
+# init_rootfs_unlink_cgo_archive <init-rootfs dir> — drops vmrunner-sys's staticlib from the vendored
+# `#cgo LDFLAGS` line (build copy only); build_init_rootfs_bin passes it through CGO_LDFLAGS instead.
+# Why: Go 1.27 (GO_TOOLCHAIN) rejects any `#cgo LDFLAGS` input carrying LLVM bitcode, and every Rust
+# staticlib does (rustup's prebuilt std objects embed __LLVM,__bitcode; stable Rust can't rebuild std
+# without it). CGO_LDFLAGS is the builder's own input, which Go doesn't object-check. The archive is
+# built a step earlier from pinned source, and the check stays on for every other cgo directive.
+init_rootfs_unlink_cgo_archive() {
+  local go_file="$1/vmrunner/vmrunner.go"
+  # shellcheck disable=SC2016 # literal cgo text, ${SRCDIR} is expanded by Go, not bash
+  local marker='#cgo LDFLAGS: ${SRCDIR}/../../vmrunner-sys/target/libvmrunner_sys.a'
+  if [[ ! -f "$go_file" ]] || [[ "$(grep -cxF "$marker" "$go_file")" != 1 ]]; then
+    echo "init-rootfs: HARD-STOP — vmrunner.go's #cgo archive line drifted; re-audit the cgo link step" >&2
+    return 1
+  fi
+  grep -vxF "$marker" "$go_file" > "$go_file.tmp" && mv "$go_file.tmp" "$go_file"
 }
 
 # build_vmrunner_sys — settled PLAN.md decision: try without -F freebsd first.
 # If that doesn't compile clean, HARD-STOP per PLAN.md §6 (don't drop the flag blind).
+# vmrunner_release_config — same path remap as build-all.sh's rust_release_config: the staticlib's
+# panic locations end up in init-rootfs, and would otherwise embed $HOME (the builder's username,
+# via ~/.cargo/registry) and the scratch build directory.
+vmrunner_release_config() {
+  printf 'target.aarch64-apple-darwin.rustflags=["--remap-path-prefix=%s=~","--remap-path-prefix=%s=/build"]' \
+    "$HOME" "$CACHE_DIR"
+}
+
 build_vmrunner_sys() {
-  if (cd "$CACHE_DIR/vmrunner-sys" && cargo build --release --no-default-features 2>&1); then
+  if (cd "$CACHE_DIR/vmrunner-sys" && cargo build --release --no-default-features --config "$(vmrunner_release_config)" 2>&1); then
     echo "init-rootfs: vmrunner-sys builds clean without -F freebsd"
   else
     echo "init-rootfs: HARD-STOP — vmrunner-sys does not compile without -F freebsd. Per PLAN.md §6, keep the flag and record why in AUDIT.md rather than dropping blind." >&2
@@ -127,7 +153,13 @@ build_init_rootfs_bin() {
     SDKROOT="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)"
     export SDKROOT
   fi
-  (cd "$CACHE_DIR/init-rootfs" && CGO_ENABLED=1 go build -trimpath -tags 'containers_image_openpgp osusergo' -ldflags="-w -s" -o bin/init-rootfs .)
+  local archive="$CACHE_DIR/vmrunner-sys/target/libvmrunner_sys.a"
+  [[ -f "$archive" ]] || { echo "init-rootfs: HARD-STOP — $archive was not built" >&2; return 1; }
+  (cd "$CACHE_DIR/init-rootfs" && CGO_ENABLED=1 CGO_LDFLAGS="$archive" \
+    go build -trimpath -tags 'containers_image_openpgp osusergo' -ldflags="-w -s" -o bin/init-rootfs .) || {
+    echo "init-rootfs: HARD-STOP — go build of init-rootfs failed" >&2
+    return 1
+  }
 }
 
 # vendor_init_rootfs_bin — copies the built binary out of the ephemeral cache into
@@ -140,7 +172,10 @@ build_init_rootfs_bin() {
 # call Hypervisor.framework without com.apple.security.hypervisor.
 vendor_init_rootfs_bin() {
   mkdir -p "$BIN_DIR"
-  cp "$CACHE_DIR/init-rootfs/bin/init-rootfs" "$BIN_DIR/init-rootfs"
+  cp "$CACHE_DIR/init-rootfs/bin/init-rootfs" "$BIN_DIR/init-rootfs" || {
+    echo "init-rootfs: HARD-STOP — no built init-rootfs binary to vendor" >&2
+    return 1
+  }
   chmod +x "$BIN_DIR/init-rootfs"
   NTFSMAC_VENDOR_BIN_DIR="$BIN_DIR" "$SCRIPT_DIR/sign.sh" || {
     echo "init-rootfs: HARD-STOP — signing init-rootfs (with required entitlements) failed." >&2
@@ -206,7 +241,7 @@ main() {
 
   verify_alpine_digest "$tag" "$digest" || exit 1
 
-  prepare_build_copy
+  prepare_build_copy || exit 1
   # T13: security pins (sources.lock CARGO_SECURITY_PINS / GO_TOOLCHAIN) on the cache copy.
   local pins
   pins="$(cargo_security_pins)" || exit 1
@@ -217,8 +252,8 @@ main() {
   # shellcheck disable=SC2086 # one pin per word, by design
   apply_go_security_pins "$CACHE_DIR/init-rootfs" $pins || exit 1
   build_vmrunner_sys || exit 1
-  build_init_rootfs_bin
-  vendor_init_rootfs_bin
+  build_init_rootfs_bin || exit 1
+  vendor_init_rootfs_bin || exit 1
   run_init_rootfs "$ALPINE_RUNTIME_REF" "$ALPINE_RUNTIME_BASE_DIR"
 
   echo "init-rootfs: done — inspect $ROOTFS_HOME for the generated rootfs and vm-setup.sh"
