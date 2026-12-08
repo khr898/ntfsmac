@@ -82,6 +82,16 @@ build() {
   ! xattr -p com.apple.quarantine "$WORK/x/rootfs/usr/sbin/rpc.nfsd" 2>/dev/null
 }
 
+@test "build-guest: no macOS attribute reaches the archive, even ones the OS won't let us delete" {
+  # macOS re-adds com.apple.provenance to files a tracked process writes, so stripping on disk
+  # can't work; the archive stream must drop every com.apple.* attribute instead.
+  xattr -w com.apple.metadata:kMDItemWhereFroms "https://example.invalid/from" "$CACHE/rootfs/etc/fstab"
+  build
+  [ "$status" -eq 0 ]
+  ! /usr/bin/tar -cf - @"$OUT/guest.tar.zst" | grep -aq 'com\.apple\.' || false
+  /usr/bin/tar -cf - @"$OUT/guest.tar.zst" | grep -aq 'user\.containers\.override_stat'
+}
+
 @test "build-guest: the manifest lists every installed package as name-version, sorted" {
   build
   [ "$status" -eq 0 ]

@@ -7,7 +7,8 @@
 #   2. writes build/guest-manifest.txt (every installed Alpine package, name-version + origin),
 #   3. archives the guest cache (rootfs + rootfs.ver, no OCI layers) to vendor/guest/guest.tar.zst
 #      with bsdtar --xattrs: libkrun keeps guest ownership/mode in the user.containers.override_stat
-#      xattr, so xattrs, symlinks and hardlinks must survive (tests/build/build-guest.bats),
+#      xattr, so xattrs, symlinks and hardlinks must survive (tests/build/build-guest.bats); every
+#      com.apple.* xattr and AppleDouble entry is dropped from the stream,
 #      after emptying logs/caches/tmp, a HARD-STOP leak audit (this Mac's paths, names, password
 #      URLs), one fixed mtime and root as the header owner, so the archive is reproducible,
 #   4. writes build/guest.lock: the archive's sha256 and the runtime version it was built for.
@@ -44,12 +45,19 @@ guest_manifest() {
   ' "$db" | LC_ALL=C sort
 }
 
-# Removes host-only xattrs (quarantine, provenance) so the archive never carries them to users.
-strip_host_xattrs() {
-  local name
-  for name in com.apple.quarantine com.apple.provenance; do
-    find "$1" -exec xattr -s -d "$name" {} + 2>/dev/null || true
-  done
+# Filters a pax tar stream (stdin -> stdout), dropping every com.apple.* xattr (quarantine,
+# provenance, Spotlight "where from"). Stripping on disk can't work: macOS re-adds
+# com.apple.provenance to files a tracked process writes. Guest xattrs (override_stat) are kept.
+drop_host_xattrs() {
+  /usr/bin/python3 -I -c '
+import sys, tarfile
+src = tarfile.open(fileobj=sys.stdin.buffer, mode="r|")
+dst = tarfile.open(fileobj=sys.stdout.buffer, mode="w|", format=tarfile.PAX_FORMAT)
+for m in src:
+    m.pax_headers = {k: v for k, v in m.pax_headers.items() if "com.apple." not in k}
+    dst.addfile(m, src.extractfile(m) if m.isreg() else None)
+dst.close()
+'
 }
 
 # Empties what the first boot leaves behind that says when and where the guest was built: apk's log
@@ -116,7 +124,7 @@ main() {
       --lock) lock="${2:?}"; shift 2 ;;
       --manifest) manifest="${2:?}"; shift 2 ;;
       --skip-verify-trim) skip_trim=1; shift ;;
-      -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; return 0 ;;
+      -h|--help) sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; return 0 ;;
       *) stop "unknown argument: $1" ;;
     esac
   done
@@ -151,12 +159,12 @@ main() {
 
   scrub_guest "$cache/rootfs"
   audit_guest_leaks "$cache/rootfs"
-  strip_host_xattrs "$cache"
   fix_guest_times "$cache/rootfs.ver" "$cache/rootfs"
   mkdir -p "$out"
   local archive="$out/guest.tar.zst" tmp_archive
   tmp_archive="$(mktemp "$out/.guest.tar.zst.XXXXXX")"
-  if ! /usr/bin/tar -c --xattrs --zstd --uid 0 --gid 0 --uname root --gname root --exclude ./oci -f "$tmp_archive" -C "$cache" ./rootfs.ver ./rootfs; then
+  if ! /usr/bin/tar -c --xattrs --no-mac-metadata --uid 0 --gid 0 --uname root --gname root --exclude ./oci -f - -C "$cache" ./rootfs.ver ./rootfs \
+      | drop_host_xattrs | /usr/bin/tar -c --zstd -f "$tmp_archive" @-; then
     rm -f "$tmp_archive"
     stop "creating the guest archive failed"
   fi
