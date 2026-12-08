@@ -119,6 +119,11 @@ public func computeTreeHash(at directory: URL) -> String? {
 /// the app never reads, stages over or removes.
 public let installPrefix = "/Library/Application Support/com.khr898.ntfsmac/runtime"
 
+/// Where app versions before D8 staged the CLI (shared with `install.sh`'s default). `stageCLI`
+/// removes it on update only when it carries this helper's `cli-tree.sha256` marker — i.e. the
+/// helper put it there — and nothing is mounted; an `install.sh` tree has no marker and stays.
+public let legacyHelperStagedPrefix = "/usr/local/ntfsmac"
+
 /// Where `stageCLI` copies the bundled `cli-src` before hashing and running it (issue #29).
 /// Must sit under root-owned, non-group/other-writable ancestors: `/private/var` and
 /// `/private/var/db` are `root:wheel 0755`. `/tmp` (sticky 1777) fails the root-path check
@@ -576,6 +581,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
     private let exitSink: @Sendable () -> Void
     private let fdaCheck: (@Sendable () -> Bool)?
     private let stagingRoot: String
+    private let legacyStagedPrefix: String
     private let authorizer: AuthorizationVerifying
     private let replayGuard: AuthorizationReplayGuard
     private let rightsRemover: @Sendable () -> Void
@@ -607,7 +613,8 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         expectedCLITreeHash: String = GeneratedCLIManifest.expectedTreeHashHex,
         exitSink: @Sendable @escaping () -> Void = { exit(0) },
         fdaCheck: (@Sendable () -> Bool)? = nil,
-        stagingRoot: String = helperStagingRoot
+        stagingRoot: String = helperStagingRoot,
+        legacyStagedPrefix: String = legacyHelperStagedPrefix
     ) {
         self.runner = runner
         if let ntfsmacPrefix {
@@ -619,6 +626,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         self.exitSink = exitSink
         self.fdaCheck = fdaCheck
         self.stagingRoot = stagingRoot
+        self.legacyStagedPrefix = legacyStagedPrefix
         self.authorizer = authorizer
         self.replayGuard = replayGuard
         self.rightsRemover = rightsRemover
@@ -848,6 +856,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             reply(nil, "rejected: cli-src content does not match the hash pinned into this helper at build time — refusing (possible tampering)")
             return
         }
+        removeLegacyHelperStagedCLI()
         // Idempotency: if the installed CLI tree already matches this helper's pinned hash, skip
         // the reinstall. Without this, a new app build re-blesses the helper but `CLIAutoStager`
         // never re-stages (it skips on "any ntfsmac installed"), so the installed `ntfsmac` stays
@@ -866,6 +875,14 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             try? expectedCLITreeHash.write(toFile: markerPath, atomically: true, encoding: .utf8)
         }
         encode(result, reply: reply)
+    }
+
+    /// D10: an app update never leaves the CLI tree an older app version staged behind. Only a
+    /// tree carrying this helper's marker is removed, and never while anything is mounted.
+    private func removeLegacyHelperStagedCLI() {
+        let marker = "\(legacyStagedPrefix)/libexec/ntfsmac/cli-tree.sha256"
+        guard FileManager.default.fileExists(atPath: marker), noActiveNfsMount() else { return }
+        _ = runner.run("/bin/rm", ["-rf", legacyStagedPrefix])
     }
 
     /// Creates `stagingRoot` (0700, root:wheel when root) if missing, then verifies it is a real

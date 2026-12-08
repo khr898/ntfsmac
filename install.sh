@@ -159,6 +159,7 @@ install_guest() {
     echo "install.sh: HARD-STOP — the guest archive does not match the sha256 in build/guest.lock" >&2
     return 1
   fi
+  rm -rf "$dest"
   mkdir -p "$dest" || return 1
   install -m 644 "$archive" "$dest/guest.tar.zst" || return 1
   install -m 644 "$lock" "$dest/guest.lock" || return 1
@@ -298,17 +299,12 @@ INSTALL_PRODUCT_DIR="ntfsmac-cli"
 install_profile_dir() { printf '%s/Library/Application Support/%s\n' "$1" "$INSTALL_PRODUCT_DIR"; }
 install_log_dir() { printf '%s/Library/Logs/%s\n' "$1" "$INSTALL_PRODUCT_DIR"; }
 
+# wipe_anylinuxfs_store <target_home> — D10: an update starts this product's guest fresh (the
+# bundled or freshly built one is set up again on first mount); settings stay. Legacy
+# ~/.anylinuxfs is not touched here: it may be shared with a standalone anylinuxfs, and the first
+# mount migrates ntfsmac's own part of it safely (cli/lib/runtime-alpine.sh).
 wipe_anylinuxfs_store() {
-  local target_home="${1:-}"
-  if grep -q . < <(mount -t nfs 2>/dev/null); then
-    echo "install.sh: WARN — active NFS mount detected; refusing to wipe anylinuxfs store to prevent corruption" >&2
-    return 0
-  fi
-
-  if [[ -n "$target_home" && -d "$target_home/.anylinuxfs" ]]; then
-    rm -rf "$target_home"/.anylinuxfs/alpine-* "$target_home"/.anylinuxfs/*.preserved-* 2>/dev/null || true
-  fi
-  local profile
+  local target_home="${1:-}" profile
   if [[ -n "$target_home" ]]; then
     profile="$(install_profile_dir "$target_home")"
     if [[ -d "$profile" && ! -L "$profile" ]]; then
@@ -320,6 +316,21 @@ wipe_anylinuxfs_store() {
     rm -rf "/var/root/.anylinuxfs" 2>/dev/null || true
   fi
   return 0
+}
+
+# refuse_while_mounted — D10: never replace a runtime underneath a live mount.
+refuse_while_mounted() {
+  if grep -q . < <(mount -t nfs 2>/dev/null); then
+    echo "install.sh: HARD-STOP — an NFS mount is active; unmount it (ntfsmac unmount) and re-run. Nothing was changed." >&2
+    return 1
+  fi
+}
+
+# reset_install_tree — D10: drop every script, marker and template a previous version left in
+# libexec/ntfsmac (the guest was already replaced by install_guest), so an update is a fresh install.
+reset_install_tree() {
+  [[ -d "$PREFIX/libexec/ntfsmac" && ! -L "$PREFIX/libexec/ntfsmac" ]] || return 0
+  find "$PREFIX/libexec/ntfsmac" -mindepth 1 -maxdepth 1 ! -name guest -exec rm -rf {} + 2>/dev/null || true
 }
 
 # True when running as root. NTFSMAC_INSTALL_ASSUME_ROOT=1 is a test seam that can only make the
@@ -543,9 +554,11 @@ main() {
 
   refuse_non_arm64 || exit 1
   refuse_insecure_prefix || exit 1
+  refuse_while_mounted || exit 1
   # The guest is checked first so a bad one stops the install before anything else is written.
   local guest
   guest="$(install_guest)" || exit 1
+  reset_install_tree
   install_binaries || exit 1
   install_cli || exit 1
   if [[ "$product" == app ]]; then

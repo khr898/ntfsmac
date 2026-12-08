@@ -20,6 +20,17 @@ setup() {
   # user's home (via dscl) and delete their live guest cache.
   export NTFSMAC_TARGET_HOME="$PREFIX_DIR/target-home"
   mkdir -p "$NTFSMAC_TARGET_HOME"
+  # D10 refuses to update while anything is mounted over NFS. Pin "nothing mounted" so the
+  # suite never depends on what the real machine has mounted right now.
+  NFS_STUB_DIR="$PREFIX_DIR/nfs-stub"
+  mkdir -p "$NFS_STUB_DIR"
+  cat > "$NFS_STUB_DIR/mount" <<'STUB'
+#!/bin/bash
+[[ "$*" == *"-t nfs"* ]] && exit 0
+exec /sbin/mount "$@"
+STUB
+  chmod +x "$NFS_STUB_DIR/mount"
+  export PATH="$NFS_STUB_DIR:$PATH"
   EXPECTED_RELEASE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$REPO_ROOT/gui/Info.plist")"
   EXPECTED_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$REPO_ROOT/gui/Info.plist")"
 }
@@ -182,52 +193,42 @@ STUB
   [[ "$output" == *"commands:"* ]]
 }
 
-@test "wipe_anylinuxfs_store removes stale alpine caches in target home" {
+@test "update: superseded guests in this product's folder go, settings and legacy ~/.anylinuxfs stay (D8/D10)" {
   local fake_home="$PREFIX_DIR/fakeuser_home"
-  mkdir -p "$fake_home/.anylinuxfs/alpine-old-123" "$fake_home/.anylinuxfs/alpine.preserved-456" \
-    "$fake_home/Library/Application Support/ntfsmac-cli/alpine-old-789"
-  touch "$fake_home/Library/Application Support/ntfsmac-cli/config.toml"
-  [ -d "$fake_home/.anylinuxfs/alpine-old-123" ]
-  [ -d "$fake_home/.anylinuxfs/alpine.preserved-456" ]
-
-  # No NFS mount on the stubbed host, whatever the real machine has mounted right now.
-  local stub_dir
-  stub_dir="$(mktemp -d)"
-  cat > "$stub_dir/mount" <<'STUB'
-#!/bin/bash
-[[ "$*" == *"-t nfs"* ]] && exit 0
-exec /sbin/mount "$@"
-STUB
-  chmod +x "$stub_dir/mount"
-  PATH="$stub_dir:$PATH" NTFSMAC_TARGET_USER="testuser" NTFSMAC_TARGET_HOME="$fake_home" run "$SCRIPT"
-  rm -rf "$stub_dir"
+  local profile="$fake_home/Library/Application Support/ntfsmac-cli"
+  mkdir -p "$fake_home/.anylinuxfs/alpine-old-123" "$profile/alpine-old-789" "$profile/alpine-x.preserved-1"
+  touch "$profile/config.toml"
+  NTFSMAC_TARGET_USER="testuser" NTFSMAC_TARGET_HOME="$fake_home" run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [ ! -d "$fake_home/.anylinuxfs/alpine-old-123" ]
-  [ ! -d "$fake_home/.anylinuxfs/alpine.preserved-456" ]
-  [ ! -d "$fake_home/Library/Application Support/ntfsmac-cli/alpine-old-789" ]
-  [ -f "$fake_home/Library/Application Support/ntfsmac-cli/config.toml" ]
+  [ ! -d "$profile/alpine-old-789" ]
+  [ ! -d "$profile/alpine-x.preserved-1" ]
+  [ -f "$profile/config.toml" ]
+  # Legacy state may be shared with a standalone anylinuxfs; the first mount migrates it safely.
+  [ -d "$fake_home/.anylinuxfs/alpine-old-123" ]
 }
 
-@test "wipe_anylinuxfs_store refuses to wipe cache when NFS mount is active" {
-  local fake_home="$PREFIX_DIR/fakeuser_home"
-  mkdir -p "$fake_home/.anylinuxfs/alpine-old-123"
-  local stub_dir
-  stub_dir="$(mktemp -d)"
-  cat > "$stub_dir/mount" <<'STUB'
+@test "update: refuses to install anything while an NFS mount is active (D10)" {
+  cat > "$NFS_STUB_DIR/mount" <<'STUB'
 #!/bin/bash
-if [[ "$*" == *"-t nfs"* ]]; then
-  echo "192.168.64.2:/export on /Volumes/MyShare (nfs)"
-  exit 0
-fi
+[[ "$*" == *"-t nfs"* ]] && echo "192.168.64.2:/export on /Volumes/MyShare (nfs)"
 exit 0
 STUB
-  chmod +x "$stub_dir/mount"
+  run "$SCRIPT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"unmount"* ]] || false
+  [ ! -e "$PREFIX_DIR/bin/anylinuxfs" ]
+}
 
-  PATH="$stub_dir:$PATH" NTFSMAC_TARGET_USER="testuser" NTFSMAC_TARGET_HOME="$fake_home" run "$SCRIPT"
-  rm -rf "$stub_dir"
+@test "update: files a previous version left in libexec/ntfsmac are removed (D10)" {
+  mkdir -p "$PREFIX_DIR/libexec/ntfsmac/commands" "$PREFIX_DIR/libexec/ntfsmac/guest"
+  touch "$PREFIX_DIR/libexec/ntfsmac/commands/retired.sh" "$PREFIX_DIR/libexec/ntfsmac/guest/old.tar.zst" \
+    "$PREFIX_DIR/libexec/ntfsmac/cli-tree.sha256"
+  run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"active NFS mount detected"* ]] || false
-  [ -d "$fake_home/.anylinuxfs/alpine-old-123" ]
+  [ ! -e "$PREFIX_DIR/libexec/ntfsmac/commands/retired.sh" ]
+  [ ! -e "$PREFIX_DIR/libexec/ntfsmac/guest/old.tar.zst" ]
+  [ ! -e "$PREFIX_DIR/libexec/ntfsmac/cli-tree.sha256" ]
+  [ -x "$PREFIX_DIR/libexec/ntfsmac/commands/mount.sh" ]
 }
 
 @test "setup_alpine_environment contract executes anylinuxfs init and announces readiness" {

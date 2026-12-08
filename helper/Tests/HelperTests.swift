@@ -571,7 +571,7 @@ private func makeStagedInstallScript(content: String = "#!/bin/sh\nexit 0\n") th
     defer { try? FileManager.default.removeItem(atPath: stagingRoot) }
 
     let runner = FakeRunner()
-    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot, legacyStagedPrefix: "/nonexistent-legacy-prefix")
     let (data, error) = await awaitReply { reply in
         service.stageCLI(installScriptPath: scriptPath.path, authorization: testAuth(), reply: reply)
     }
@@ -596,7 +596,7 @@ private func makeStagedInstallScript(content: String = "#!/bin/sh\nexit 0\n") th
     defer { try? FileManager.default.removeItem(atPath: stagingRoot) }
 
     let runner = FakeRunner()
-    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: "0000000000000000000000000000000000000000000000000000000000000000", stagingRoot: stagingRoot)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: "0000000000000000000000000000000000000000000000000000000000000000", stagingRoot: stagingRoot, legacyStagedPrefix: "/nonexistent-legacy-prefix")
     let (data, error) = await awaitReply { reply in
         service.stageCLI(installScriptPath: scriptPath.path, authorization: testAuth(), reply: reply)
     }
@@ -616,7 +616,7 @@ private func makeStagedInstallScript(content: String = "#!/bin/sh\nexit 0\n") th
     defer { try? FileManager.default.removeItem(atPath: stagingRoot) }
 
     let runner = FakeRunner()
-    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: GeneratedCLIManifest.expectedTreeHashHex, stagingRoot: stagingRoot)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: GeneratedCLIManifest.expectedTreeHashHex, stagingRoot: stagingRoot, legacyStagedPrefix: "/nonexistent-legacy-prefix")
     let (data, error) = await awaitReply { reply in
         service.stageCLI(installScriptPath: scriptPath.path, authorization: testAuth(), reply: reply)
     }
@@ -672,7 +672,7 @@ private func makeStagingRoot() throws -> String {
     _ = chmod(stagingRoot, 0o777)
 
     let runner = FakeRunner()
-    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot, legacyStagedPrefix: "/nonexistent-legacy-prefix")
     let (data, error) = await awaitReply { reply in
         service.stageCLI(installScriptPath: scriptPath.path, authorization: testAuth(), reply: reply)
     }
@@ -692,7 +692,7 @@ private func makeStagingRoot() throws -> String {
     try "keep".write(to: keep, atomically: true, encoding: .utf8)
 
     let runner = FakeRunner()
-    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot, legacyStagedPrefix: "/nonexistent-legacy-prefix")
     _ = await awaitReply { reply in
         service.stageCLI(installScriptPath: scriptPath.path, authorization: testAuth(), reply: reply)
     }
@@ -1358,4 +1358,49 @@ final class SlowRunner: PrivilegedCommandRunning, @unchecked Sendable {
     #expect(env["NTFSMAC_PROFILE_DIR"] == "/Users/someone/Library/Application Support/ntfsmac-app")
     #expect(env["NTFSMAC_LOG_DIR"] == "/Users/someone/Library/Logs/ntfsmac-app")
     unsetenv("NTFSMAC_PRODUCT"); unsetenv("NTFSMAC_PROFILE_DIR"); unsetenv("NTFSMAC_LOG_DIR")
+}
+
+// MARK: - D10: an update removes the CLI tree older app versions staged at /usr/local/ntfsmac
+
+private func stageWithLegacyPrefix(marker: Bool, mounted: Bool) async throws -> (FakeRunner, String) {
+    let (scriptPath, treeHash) = try makeStagedInstallScript()
+    defer { try? FileManager.default.removeItem(at: scriptPath.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
+    let stagingRoot = try makeStagingRoot()
+    defer { try? FileManager.default.removeItem(atPath: stagingRoot) }
+    let legacy = FileManager.default.temporaryDirectory.appendingPathComponent("legacy-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: legacy.appendingPathComponent("libexec/ntfsmac"), withIntermediateDirectories: true)
+    if marker {
+        try "old".write(to: legacy.appendingPathComponent("libexec/ntfsmac/cli-tree.sha256"), atomically: true, encoding: .utf8)
+    }
+    let runner = FakeRunner()
+    runner.stubbedResult = CommandResult(output: mounted ? "1.2.3.4:/x on /Volumes/X (nfs)" : "", exitCode: 0)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {},
+                                runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot,
+                                legacyStagedPrefix: legacy.path)
+    _ = await awaitReply { reply in
+        service.stageCLI(installScriptPath: scriptPath.path, authorization: testAuth(), reply: reply)
+    }
+    return (runner, legacy.path)
+}
+
+@Test func stageCLIRemovesATreeAnOlderAppVersionStaged() async throws {
+    let (runner, legacy) = try await stageWithLegacyPrefix(marker: true, mounted: false)
+    defer { try? FileManager.default.removeItem(atPath: legacy) }
+    #expect(runner.calls.contains { $0.executablePath == "/bin/rm" && $0.arguments == ["-rf", legacy] })
+}
+
+@Test func stageCLINeverRemovesACLIInstallWithoutTheHelpersMarker() async throws {
+    let (runner, legacy) = try await stageWithLegacyPrefix(marker: false, mounted: false)
+    defer { try? FileManager.default.removeItem(atPath: legacy) }
+    #expect(!runner.calls.contains { $0.executablePath == "/bin/rm" })
+}
+
+@Test func stageCLINeverRemovesTheOldTreeWhileMounted() async throws {
+    let (runner, legacy) = try await stageWithLegacyPrefix(marker: true, mounted: true)
+    defer { try? FileManager.default.removeItem(atPath: legacy) }
+    #expect(!runner.calls.contains { $0.executablePath == "/bin/rm" })
+}
+
+@Test func legacyStagedPrefixIsTheOldFixedCLIPrefix() {
+    #expect(legacyHelperStagedPrefix == "/usr/local/ntfsmac")
 }
