@@ -6,6 +6,20 @@ Every package/feature decision below is backed by evidence read from the real
 for every non-obvious call. Scope test: {ntfs-3g mount, rpc.nfsd export, blkid device
 detection} per PLAN.md §6 `v-audit`.
 
+## CLI hot-unplug cleanup — `build/lib/patch-unplug-watch.sh` (2026-12-08)
+
+Found on the T16 drive gate, not assumed: after a surprise unplug the guest VM keeps running and
+its nfsd answers with I/O errors, so the `soft` NFS mount never times out and stays listed until
+`ntfsmac unmount` (the GUI's `DiskEventMonitor` cleans up; the CLI had nothing). Upstream's
+post-mount wait (`EventSession::wait_for_unmount`, DiskArbitration "disappeared" for the NFS
+volume) is extended in the CACHE_DIR copy to also stop when the source partition or its whole
+disk disappears (`DAMediaBSDName`); `cmd_mount.rs` then runs `/usr/sbin/diskutil unmount force
+<mount point>` and the existing path sends the VM its quit command. Only plain `/dev/diskN[sM]`
+sources are watched (LVM/RAID keep upstream behaviour). NFS options are unchanged (still `soft`),
+and the guest is untouched, so the file is not a guest-profile input. Leftover pf/route state is
+reconciled by the next `ntfsmac mount`, the same as after a Finder eject. Marker drift is a
+HARD-STOP; `tests/build/unplug-watch.bats` covers the patch and the matcher's Rust unit tests.
+
 ## Per-session live security transaction (2026-08-11)
 
 - Replaced the unevaluated shared `ntfsmac` anchor model with one child below the macOS default
