@@ -274,6 +274,44 @@ os.close(master)
   [ -f "$CALL_LOG" ]
 }
 
+@test "waits while another app holds macOS's own mount, then mounts once it lets go" {
+  cat > "$STUB_DIR/diskutil" <<STUB
+#!/bin/bash
+echo "\$@" >> "$STUB_DIR/diskutil.calls"
+n=\$(wc -l < "$STUB_DIR/diskutil.calls")
+if (( n < 3 )); then
+  echo "Volume Data on disk2s1 failed to unmount: dissented by PID 532 (/Applications/Example Scanner.app/Contents/MacOS/scand)"
+  exit 1
+fi
+echo "Volume Data on disk2s1 unmounted"
+exit 0
+STUB
+  chmod +x "$STUB_DIR/diskutil"
+  export NTFSMAC_NATIVE_RELEASE_POLL=0
+  run "$SCRIPT" disk2s1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"held by scand"* ]] || false
+  [ "$(wc -l < "$STUB_DIR/diskutil.calls" | tr -d ' ')" -eq 3 ]
+  [ -f "$CALL_LOG" ]
+}
+
+@test "an app that never lets go of macOS's mount fails clearly, before anylinuxfs runs" {
+  cat > "$STUB_DIR/diskutil" <<STUB
+#!/bin/bash
+echo "\$@" >> "$STUB_DIR/diskutil.calls"
+echo "Volume Data on disk2s1 failed to unmount: dissented by PID 532 (/Applications/Example Scanner.app/Contents/MacOS/scand)"
+exit 1
+STUB
+  chmod +x "$STUB_DIR/diskutil"
+  export NTFSMAC_NATIVE_RELEASE_POLL=0 NTFSMAC_NATIVE_RELEASE_TRIES=4
+  run "$SCRIPT" disk2s1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"scand"* ]] || false
+  [[ "$output" == *"read-only"* ]] || false
+  [ "$(wc -l < "$STUB_DIR/diskutil.calls" | tr -d ' ')" -eq 4 ]
+  ! grep -q '^mount ' "$CALL_LOG" 2>/dev/null
+}
+
 @test "no device given: lists compatible drives and mounts the chosen one" {
   cat > "$STUB_DIR/anylinuxfs" <<STUB
 #!/bin/bash

@@ -72,6 +72,26 @@ nfs_mount_profile_export_opts() {
   fi
 }
 
+# nfs_mount_release_native /dev/diskXsY — `diskutil unmount` macOS's own mount of the partition.
+# Retries only while another process dissents (holds the volume open); any other failure means
+# "not mounted by macOS" and is ignored. Gives up after NTFSMAC_NATIVE_RELEASE_TRIES attempts
+# (default 20) NTFSMAC_NATIVE_RELEASE_POLL seconds apart (default 3), i.e. ~1 min.
+nfs_mount_release_native() {
+  local disk_ident="$1" tries="${NTFSMAC_NATIVE_RELEASE_TRIES:-20}" poll="${NTFSMAC_NATIVE_RELEASE_POLL:-3}"
+  local out holder="" attempt=0
+  while (( attempt < tries )); do
+    attempt=$((attempt + 1))
+    out="$(diskutil unmount "$disk_ident" 2>&1)" && return 0
+    [[ "$out" == *"dissented by PID"* ]] || return 0
+    # "dissented by PID 532 (/path/to/scand)" -> "scand"
+    holder="${out##*dissented by PID }"; holder="${holder#*(}"; holder="${holder%%)*}"; holder="${holder##*/}"
+    (( attempt == 1 )) && echo "mount: macOS's read-only mount of ${disk_ident#/dev/} is held by ${holder:-another app}; waiting for it to let go..." >&2
+    (( attempt < tries )) && sleep "$poll"
+  done
+  echo "mount: ${holder:-another app} is still holding macOS's read-only mount of ${disk_ident#/dev/} — quit it (or let its scan finish), then retry" >&2
+  return 1
+}
+
 # run_anylinuxfs_mount <device> <fs_driver> [mount_point] [read_only] [ignore_perms] [credential] [profile]
 # <device> must already be validate_device()-checked by the caller — this function does
 # not re-validate. Only this function ever prepends "/dev/" (L6: raw /dev/-prefixed
@@ -124,7 +144,9 @@ run_anylinuxfs_mount() {
   # partitions untouched — never `diskutil eject` (that would eject the whole disk). Errors
   # here are swallowed on purpose: "wasn't mounted by macOS to begin with" is the common case,
   # and a real failure still surfaces from the `anylinuxfs mount` call right below.
-  diskutil unmount "$disk_ident" >/dev/null 2>&1 || true
+  # Exception: another app (antivirus scanning the fresh volume, Spotlight) can "dissent" and
+  # keep macOS's read-only mount; then wait for it instead of failing with "already mounted".
+  nfs_mount_release_native "$disk_ident" || return 1
 
   # ntfsmac's transport contract is vmnet-only. Pass the choice explicitly so a stale or
   # user-edited anylinuxfs config cannot silently switch this product to gvproxy's loopback
