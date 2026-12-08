@@ -186,3 +186,22 @@ build() {
   [[ "$output" != *"s3cret"* ]] || false
   [ ! -e "$OUT/guest.tar.zst" ]
 }
+
+@test "build-guest: empty virtual packages (the python3 placeholder) are left out of the manifest" {
+  cat >> "$CACHE/rootfs/lib/apk/db/installed" <<'DB'
+C:Q1sTXLls0G6rIex2QjqPe/JZYgJow=
+P:python3
+V:20261208.194019
+A:noarch
+S:0
+I:0
+T:virtual meta package
+U:
+L:
+
+DB
+  build
+  [ "$status" -eq 0 ]
+  ! grep -q '^python3' "$WORK/guest-manifest.txt" || false
+  grep -q '^bash-5.3.3-r1 ' "$WORK/guest-manifest.txt"
+}

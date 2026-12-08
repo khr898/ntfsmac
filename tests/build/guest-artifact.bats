@@ -55,3 +55,7 @@ teardown() { rm -rf "$WORK"; }
   [ ! -e "$REPO_ROOT/.github/workflows/package-dmg.yml" ]
   ! grep -rqE 'package-app\.sh|make-dmg\.sh' "$REPO_ROOT/.github/workflows" || false
 }
+
+@test "guest artifact: Finder .DS_Store files never go into the CLI tarball" {
+  grep -qF -- "--exclude '.DS_Store'" "$REPO_ROOT/build.command"
+}

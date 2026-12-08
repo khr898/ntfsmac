@@ -33,15 +33,22 @@ stop() { echo "build-guest: HARD-STOP — $*" >&2; exit 1; }
 
 # guest_manifest <rootfs> — "name-version origin=<aports origin>" per installed package, sorted.
 # Read from apk's own database, the same data `apk info -v` prints, without booting the guest.
+# Virtual packages (`apk add --virtual`, like the python3 placeholder) hold no files and come
+# from no Alpine recipe, so they are left out.
 guest_manifest() {
   local db="$1/lib/apk/db/installed"
   [[ -f "$db" && ! -L "$db" ]] || stop "no apk database in the guest rootfs"
   awk -F: '
+    function emit() {
+      if (p != "" && !(t == "virtual meta package" && o == "")) print p "-" v " origin=" (o != "" ? o : p)
+      p = v = o = t = ""
+    }
     /^P:/ { p = substr($0, 3) }
     /^V:/ { v = substr($0, 3) }
     /^o:/ { o = substr($0, 3) }
-    /^$/  { if (p != "") print p "-" v " origin=" (o != "" ? o : p); p = v = o = "" }
-    END   { if (p != "") print p "-" v " origin=" (o != "" ? o : p) }
+    /^T:/ { t = substr($0, 3) }
+    /^$/  { emit() }
+    END   { emit() }
   ' "$db" | LC_ALL=C sort
 }
 

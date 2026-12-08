@@ -143,3 +143,20 @@ teardown() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"bundled guest"* ]]
 }
+
+@test "package-app: shipped binaries carry no build-machine paths (debug info is stripped)" {
+  # A debug build records its source and object paths, e.g. /Users/<name>/Projects/...
+  local src_dir="$RELEASE_DIR/leakmarker-src"
+  mkdir -p "$src_dir"
+  printf 'int main(void) { return 0; }\n' > "$src_dir/gui.c"
+  (cd "$src_dir" && xcrun --sdk macosx clang -g -c gui.c -o gui.o && xcrun --sdk macosx clang gui.o -o "$RELEASE_DIR/ntfsmac-gui")
+  grep -qaF leakmarker-src "$RELEASE_DIR/ntfsmac-gui"
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  ! grep -qaF leakmarker-src "$APP/Contents/MacOS/ntfsmac-gui" || false
+  codesign --verify --strict "$APP/Contents/MacOS/ntfsmac-gui"
+}
+
+@test "package-app: a shipped binary that still names this checkout is a HARD-STOP" {
+  grep -qF 'shipped binaries must not name this machine' "$SCRIPT"
+}

@@ -255,6 +255,23 @@ SWIFT
     exit 1
   fi
 
+  # A release build keeps debug stabs naming every source and object file by absolute path
+  # (/Users/<name>/...). Strip them (symbol names stay, so crash backtraces still read), then
+  # refuse to ship a binary that still names this checkout or home folder. Signing comes after.
+  local shipped leak
+  for shipped in "$APP/Contents/MacOS/$GUI_BIN_NAME" "$APP/Contents/Library/LaunchServices/$helper_label"; do
+    if ! xcrun strip -S "$shipped"; then
+      echo "package-app: HARD-STOP — failed to strip debug info from ${shipped##*/}" >&2
+      exit 1
+    fi
+    for leak in "$REPO_ROOT" "$HOME"; do
+      if [[ -n "$leak" && "$leak" != / ]] && grep -qaF "$leak" "$shipped"; then
+        echo "package-app: HARD-STOP — ${shipped##*/} still names a build-machine path; shipped binaries must not name this machine" >&2
+        exit 1
+      fi
+    done
+  done
+
   # Copied from $cli_stage (already assembled + hashed above), not re-read from $REPO_ROOT — this
   # guarantees the bundle's actual content is byte-for-byte what GeneratedCLIManifest.swift's
   # pinned hash was computed over.
