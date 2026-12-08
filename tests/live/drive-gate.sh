@@ -8,7 +8,7 @@
 #           mount again (cold cache), check its sha256, remove it, unmount        (default)
 #   ro      mount, check the transport, list the volume, read a few existing files, unmount
 #   unplug  mount, start a large write, ask you to unplug mid-write; then check the Mac kept
-#           running, I/O on the stale mount returns, and `ntfsmac unmount` clears it; ask you to
+#           running, I/O on the stale mount returns, and the mount clears by itself; ask you to
 #           plug it back in, find it again (even if renumbered), remount, remove the partial file,
 #           unmount
 #
@@ -64,6 +64,16 @@ gate_unmount() {
   for try in 1 2 3; do
     "$GATE_NTFSMAC" unmount "$GATE_DISK" >/dev/null && return 0
     (( try < 3 )) && sleep "${GATE_RETRY_DELAY:-5}"
+  done
+  return 1
+}
+
+# True once no NFS mount of $GATE_DISK is listed, polling for up to $1 seconds.
+gate_wait_cleared() {
+  local limit="$1" i
+  for ((i = 0; i <= limit; i++)); do
+    gate_mounted || return 0
+    (( i < limit )) && sleep 1
   done
   return 1
 }
@@ -224,18 +234,18 @@ gate_unplug() {
   gate_prompt "A 4 GiB write is running. UNPLUG the drive now, then press Enter."
   wait "$writer" 2>/dev/null
   gate_result PASS "the Mac kept running through the unplug (no panic)"
-  # The CLI has no disk-disappeared watcher (the GUI does): the VM's nfsd keeps answering with
-  # I/O errors, so the stale mount stays listed until it is unmounted. What must hold is that I/O
-  # on it fails instead of hanging, and that `ntfsmac unmount` clears it.
+  # anylinuxfs (build/lib/patch-unplug-watch.sh) watches the source partition and force-unmounts
+  # the stale share itself, then stops the VM. I/O on the dead mount must also return, not hang.
   if gate_io_returns "$mp" 90; then
     gate_result PASS "I/O on the stale mount returns instead of hanging"
   else
     gate_result FAIL "I/O on the stale mount still blocked after 90s"
   fi
-  if "$GATE_NTFSMAC" unmount "$mp" >/dev/null 2>&1 && ! gate_mounted; then
-    gate_result PASS "ntfsmac unmount clears the stale mount"
+  if gate_wait_cleared 60; then
+    gate_result PASS "the stale mount cleared by itself"
   else
-    gate_result FAIL "ntfsmac unmount of the stale mount"
+    gate_result FAIL "the stale mount was still listed 60s after the unplug"
+    "$GATE_NTFSMAC" unmount "$mp" >/dev/null 2>&1 || true
   fi
   gate_prompt "PLUG the drive back in, wait for it to appear, then press Enter."
   gate_wait_for_volume "$uuid" 60 || { gate_result FAIL "the volume did not reappear within 60s of the re-plug"; return; }

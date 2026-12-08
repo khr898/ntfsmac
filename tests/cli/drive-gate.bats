@@ -161,3 +161,14 @@ load_functions() {
   GATE_LS="$WORK/hang" run gate_io_returns "$WORK/vol" 1
   [ "$status" -ne 0 ]
 }
+
+@test "drive-gate: waiting for the stale mount to clear stops as soon as it is gone" {
+  load_functions
+  GATE_DISK=disk4s2
+  gate_mounted() { [ -e "$WORK/still-mounted" ]; }
+  run gate_wait_cleared 0
+  [ "$status" -eq 0 ]
+  touch "$WORK/still-mounted"
+  run gate_wait_cleared 1
+  [ "$status" -ne 0 ]
+}
