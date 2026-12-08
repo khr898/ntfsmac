@@ -226,7 +226,9 @@ public struct PopoverContentView: View {
                 onOpenSettings: navigation.showSettings,
                 onQuit: quit
             )
-        } else if !cliInstallChecker.isInstalled && cliInstallChecker.shouldEnforceInUI {
+        } else if !cliInstallChecker.isInstalled {
+            // The app runs from its own runtime tree (D8), staged by the helper: without it
+            // nothing below can work, so show setup progress or why it failed, never a dead UI.
             CLIMissingView(
                 checker: cliInstallChecker,
                 stager: cliAutoStager,
@@ -239,17 +241,13 @@ public struct PopoverContentView: View {
     }
 
     /// Instant fast-path startup pipeline (<30ms when satisfied):
-    /// 1. Helper Status -> 2. Alpine Environment -> 3. Live FDA Verification -> 4. Drive Discovery
+    /// 1. Helper Status -> 2. Live FDA Verification -> 3. Drive Discovery. The guest is not checked
+    /// here: the first mount unpacks the bundled one.
     private func executeStartupHealthPipeline() async {
         guard helperInstaller.state == .installed else { return }
         guard !isExecutingStartupPipeline else { return }
         isExecutingStartupPipeline = true
         defer { isExecutingStartupPipeline = false }
-
-        // Fast filesystem stat check (<1ms)
-        if driveScanner.checkCacheState() != .initialized {
-            await driveScanner.refresh()
-        }
 
         // Live kernel check on raw disk (<2ms)
         let hasFDA = (try? await helperClient.checkFDA()) ?? false
@@ -287,27 +285,52 @@ public struct PopoverContentView: View {
                 }
             }
 
-            if driveScanner.isInitializingRuntime {
-                microVMSetupView
-            } else {
-                // Before anything is mounted: the detected drives are the primary list, not "other" —
-                // nothing is primary yet, so no "Other available" section header. Each row is a
-                // mountable DriveRow, with a Refresh pill (icon + "Refresh" text, same shape as the
-                // no-drives empty-state Refresh) above the list so the user can re-scan before mounting.
-                if mountController.mountedDrives.isEmpty && !driveScanner.drives.isEmpty {
-                    HStack(spacing: 6) {
-                        Spacer()
-                        Button {
-                            Task { await refreshAll() }
-                        } label: {
-                            HStack(spacing: 6) {
-                                RefreshGlyph()
-                                Text("Refresh")
-                            }
+            // Before anything is mounted: the detected drives are the primary list, not "other" —
+            // nothing is primary yet, so no "Other available" section header. Each row is a
+            // mountable DriveRow, with a Refresh pill (icon + "Refresh" text, same shape as the
+            // no-drives empty-state Refresh) above the list so the user can re-scan before mounting.
+            if mountController.mountedDrives.isEmpty && !driveScanner.drives.isEmpty {
+                HStack(spacing: 6) {
+                    Spacer()
+                    Button {
+                        Task { await refreshAll() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            RefreshGlyph()
+                            Text("Refresh")
                         }
-                        .buttonStyle(.glassNeutral(colorScheme: colorScheme))
                     }
-                    ForEach(driveScanner.drives) { drive in
+                    .buttonStyle(.glassNeutral(colorScheme: colorScheme))
+                }
+                ForEach(driveScanner.drives) { drive in
+                    DriveRow(
+                        drive: drive,
+                        isMounted: false,
+                        onMount: { mountDrive(drive) }
+                    )
+                }
+            }
+
+            // Mounted: the "Other available devices" header + small Refresh button render below the
+            // mounted list, above SecurityIndicators — and STAY rendered even when no unmounted
+            // drive is currently listed, so the Refresh button stays available to re-scan for newly
+            // connected drives. The per-drive rows render only when an unmounted drive is detected.
+            if OtherAvailableSection.shouldRender(isMounted: !mountController.mountedDrives.isEmpty) {
+                Divider()
+                HStack(spacing: 6) {
+                    Text(OtherAvailableCopy.label)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        Task { await refreshAll() }
+                    } label: {
+                        RefreshGlyph()
+                    }
+                    .buttonStyle(.glassIcon(colorScheme: colorScheme))
+                }
+                if OtherAvailableSection.rowsRender(availableCount: otherAvailableDrives.count) {
+                    ForEach(otherAvailableDrives) { drive in
                         DriveRow(
                             drive: drive,
                             isMounted: false,
@@ -315,39 +338,10 @@ public struct PopoverContentView: View {
                         )
                     }
                 }
+            }
 
-                // Mounted: the "Other available devices" header + small Refresh button render below the
-                // mounted list, above SecurityIndicators — and STAY rendered even when no unmounted
-                // drive is currently listed, so the Refresh button stays available to re-scan for newly
-                // connected drives. The per-drive rows render only when an unmounted drive is detected.
-                if OtherAvailableSection.shouldRender(isMounted: !mountController.mountedDrives.isEmpty) {
-                    Divider()
-                    HStack(spacing: 6) {
-                        Text(OtherAvailableCopy.label)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button {
-                            Task { await refreshAll() }
-                        } label: {
-                            RefreshGlyph()
-                        }
-                        .buttonStyle(.glassIcon(colorScheme: colorScheme))
-                    }
-                    if OtherAvailableSection.rowsRender(availableCount: otherAvailableDrives.count) {
-                        ForEach(otherAvailableDrives) { drive in
-                            DriveRow(
-                                drive: drive,
-                                isMounted: false,
-                                onMount: { mountDrive(drive) }
-                            )
-                        }
-                    }
-                }
-
-                if mountController.mountedDrives.isEmpty && driveScanner.drives.isEmpty {
-                    emptyState
-                }
+            if mountController.mountedDrives.isEmpty && driveScanner.drives.isEmpty {
+                emptyState
             }
 
             if !mountController.mountedDrives.isEmpty {
@@ -438,7 +432,6 @@ public struct PopoverContentView: View {
     /// Mount an unmounted drive r/w at its default mount point. Shared by the idle primary list
     /// and the mounted "Other available devices" section — both offer the same per-row Mount action.
     private func mountDrive(_ drive: Drive) {
-        guard !driveScanner.isInitializingRuntime else { return }
         if drive.fsType.caseInsensitiveCompare("BitLocker") == .orderedSame {
             bitLockerRecoveryKey = ""
             bitLockerDrive = drive
@@ -513,24 +506,6 @@ public struct PopoverContentView: View {
         case .mountedUnknown: "Mount state needs verification"
         case .error: "Error"
         }
-    }
-
-    private var microVMSetupView: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-                .controlSize(.regular)
-            VStack(spacing: 4) {
-                Text("Setting up microVM environment…")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Text("First-time setup takes 1–2 minutes to prepare Alpine Linux.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary.opacity(0.7))
-                    .multilineTextAlignment(.center)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 16)
     }
 
     /// `ui/prototype.html`'s idle empty-state block (comp lines 481-499) — icon + copy + Refresh

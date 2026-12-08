@@ -86,6 +86,7 @@ struct NtfsmacApp: App {
         // per Swift's struct definite-initialization rule. Using a local, exactly like
         // `appState`/`mountController` above, sidesteps that entirely.
         let cliInstallChecker = CLIInstallChecker()
+        cliInstallChecker.check()
         _cliInstallChecker = StateObject(wrappedValue: cliInstallChecker)
         let cliAutoStager = CLIAutoStager(checker: cliInstallChecker)
         _cliAutoStager = StateObject(wrappedValue: cliAutoStager)

@@ -87,7 +87,7 @@ public struct CLIMissingView: View {
 
                     VStack(alignment: .leading, spacing: 1) {
                         Text("ntfsmac").font(.system(size: 13, weight: .semibold))
-                        Text("Setting up…").font(.system(size: 11)).foregroundStyle(Color.accentColor)
+                        Text("Finishing setup…").font(.system(size: 11)).foregroundStyle(Color.accentColor)
                     }
                     Spacer()
                 }
@@ -99,10 +99,10 @@ public struct CLIMissingView: View {
                     ProgressView()
                         .controlSize(.regular)
                     VStack(spacing: 4) {
-                        Text("Setting up microVM environment…")
+                        Text("Installing ntfsmac's drive engine…")
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(.secondary)
-                        Text("First-time setup takes 1–2 minutes to prepare Alpine Linux.")
+                        Text("macOS asks for your password once to finish. Nothing is downloaded.")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary.opacity(0.7))
                             .multilineTextAlignment(.center)
@@ -213,7 +213,7 @@ public struct CLIMissingView: View {
             Button {
                 onOpenSettings()
             } label: {
-                Text("Configure Proxy / Settings…").frame(maxWidth: .infinity)
+                Text("Settings…").frame(maxWidth: .infinity)
             }
             .buttonStyle(.glassFooter(colorScheme: colorScheme, foregroundOpacity: 0.65))
         }

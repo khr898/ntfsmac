@@ -32,11 +32,54 @@ final class FakeCLIStaging: CLIStaging {
 
     let checker = CLIInstallChecker(candidatePaths: [binPath], anylinuxfsPaths: [binPath])
     let helper = FakeCLIStaging()
-    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"))
+    let stager = CLIAutoStager(
+        helper: helper, checker: checker,
+        bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"),
+        installedRuntimeHash: { "hash-of-an-older-build" }, expectedRuntimeHash: "hash-of-this-build"
+    )
 
     await stager.stageIfNeeded()
 
     #expect(helper.calls.count == 1, "CLI present but possibly stale — must still call stageCLI so the helper can no-op-or-reinstall")
+}
+
+// Staging asks for an admin password (per-operation authorization), so a runtime that is present
+// and carries this build's marker must not trigger it again on every launch.
+@MainActor @Test func stageIfNeededSkipsTheHelperWhenTheRuntimeIsCurrent() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let binPath = dir.appendingPathComponent("ntfsmac").path
+    FileManager.default.createFile(atPath: binPath, contents: Data())
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binPath)
+
+    let checker = CLIInstallChecker(candidatePaths: [binPath], anylinuxfsPaths: [binPath])
+    let helper = FakeCLIStaging()
+    let stager = CLIAutoStager(
+        helper: helper, checker: checker,
+        bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"),
+        installedRuntimeHash: { "hash-of-this-build\n" }, expectedRuntimeHash: "hash-of-this-build"
+    )
+
+    await stager.stageIfNeeded()
+
+    #expect(helper.calls.isEmpty)
+    #expect(stager.phase == .succeeded)
+    #expect(checker.isInstalled)
+}
+
+@MainActor @Test func stageIfNeededStagesWhenTheMarkerMatchesButTheRuntimeIsGone() async {
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"], anylinuxfsPaths: ["/nonexistent/bin/anylinuxfs"])
+    let helper = FakeCLIStaging()
+    let stager = CLIAutoStager(
+        helper: helper, checker: checker,
+        bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"),
+        installedRuntimeHash: { "hash-of-this-build" }, expectedRuntimeHash: "hash-of-this-build"
+    )
+
+    await stager.stageIfNeeded()
+
+    #expect(helper.calls.count == 1)
 }
 
 @MainActor @Test func stageIfNeededCallsHelperWithBundledInstallScriptPath() async {

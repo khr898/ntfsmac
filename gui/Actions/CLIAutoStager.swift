@@ -55,6 +55,8 @@ public final class CLIAutoStager: ObservableObject {
     private let checker: CLIInstallChecker
     private let bundleResourcesURL: URL?
     private let connectionRetryDelayNanoseconds: UInt64
+    private let installedRuntimeHash: () -> String?
+    private let expectedRuntimeHash: String
     private var didAttempt = false
 
     /// `connectionRetryDelayNanoseconds` injectable, like `HelperInstaller.staleCheckTimeoutNanoseconds`
@@ -63,23 +65,43 @@ public final class CLIAutoStager: ObservableObject {
         helper: any CLIStaging = HelperClient(),
         checker: CLIInstallChecker,
         bundleResourcesURL: URL? = Bundle.main.resourceURL,
-        connectionRetryDelayNanoseconds: UInt64 = 800_000_000
+        connectionRetryDelayNanoseconds: UInt64 = 800_000_000,
+        installedRuntimeHash: @escaping () -> String? = CLIAutoStager.readInstalledRuntimeHash,
+        expectedRuntimeHash: String = GeneratedCLIManifest.expectedTreeHashHex
     ) {
         self.helper = helper
         self.checker = checker
         self.bundleResourcesURL = bundleResourcesURL
         self.connectionRetryDelayNanoseconds = connectionRetryDelayNanoseconds
+        self.installedRuntimeHash = installedRuntimeHash
+        self.expectedRuntimeHash = expectedRuntimeHash
+    }
+
+    /// The marker the helper writes (world-readable) after it staged the runtime: the tree hash of
+    /// the app build that staged it.
+    public nonisolated static func readInstalledRuntimeHash() -> String? {
+        try? String(contentsOfFile: "\(installPrefix)/libexec/ntfsmac/cli-tree.sha256", encoding: .utf8)
+    }
+
+    /// Present, and staged by this exact app build. Staging then has nothing to do, so skipping it
+    /// avoids an admin password prompt on every launch.
+    private var runtimeIsCurrent: Bool {
+        checker.check()
+        guard checker.isInstalled else { return false }
+        return installedRuntimeHash()?.trimmingCharacters(in: .whitespacesAndNewlines) == expectedRuntimeHash
     }
 
     public func stageIfNeeded() async {
         guard !didAttempt else { return }
         guard bundleResourcesURL != nil else { return }
-        // Don't skip when the CLI is "installed" — it may be stale. stageCLI is idempotent: it
-        // no-ops (returns exitCode 0) when the installed CLI tree hash already matches the
-        // helper's pinned hash, and re-runs install.sh only when stale/missing. Without calling
-        // it here, a new app build re-blesses the helper but never re-stages the bundled CLI, so
-        // the installed `ntfsmac` stays old and rejects flags the new helper sends.
+        // "Installed" alone isn't enough: it may be an older build's runtime, which rejects flags
+        // the new helper sends. Skip only when it carries this build's marker; otherwise stage
+        // (the helper re-checks the marker itself and re-runs install.sh only when needed).
         didAttempt = true
+        if runtimeIsCurrent {
+            phase = .succeeded
+            return
+        }
         await attemptStage()
     }
 

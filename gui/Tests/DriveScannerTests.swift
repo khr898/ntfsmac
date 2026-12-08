@@ -336,8 +336,7 @@ private let sampleExtOutput = """
 
     let scanner = DriveScanner(
         anylinuxfsPath: fakeScript.path,
-        scanTimeout: 5,
-        cacheStateProvider: { .initialized }
+        scanTimeout: 5
     )
     await scanner.refresh()
     #expect(scanner.lastError == nil)
@@ -376,70 +375,23 @@ private let sampleExtOutput = """
     #expect(scanner.lastError?.contains("timed out") == true)
 }
 
+// The bundled guest is unpacked by the first mount (cli/lib/runtime-alpine.sh), so listing never
+// runs anylinuxfs's old network first boot (a bare `list`) and never waits on the guest.
 @MainActor
-@Test func driveScannerDetectsUninitializedCacheAndAvoidsParallelRace() async {
+@Test func driveScannerListsWithFamilyProbesOnly() async {
     let runner = FakeListRunner()
-    var preservedCalled = false
-    let scanner = DriveScanner(
-        runner: runner,
-        anylinuxfsPath: "/stub/anylinuxfs",
-        scanTimeout: 10,
-        firstRunTimeout: 240,
-        cacheStateProvider: { .notInitialized },
-        cachePreserver: { preservedCalled = true; return true }
-    )
-    #expect(!scanner.isInitializingRuntime)
+    let scanner = DriveScanner(runner: runner, anylinuxfsPath: "/stub/anylinuxfs")
     await scanner.refresh()
-    #expect(!scanner.isInitializingRuntime)
-    #expect(!preservedCalled)
-    // On first run, it must NOT run parallel probes; it must run a single probe to avoid concurrent rootfs writes.
-    #expect(runner.calls.count == 1)
-    #expect(runner.calls[0].path == "/stub/anylinuxfs")
-    #expect(runner.calls[0].args == ["list"])
-    #expect(!scanner.drives.isEmpty)
+    #expect(runner.calls.map(\.args) == [["list", "--microsoft"], ["list", "--linux"]])
 }
 
 @MainActor
-@Test func driveScannerPreservesIncompleteCacheBeforeScanning() async {
-    let runner = FakeListRunner()
-    var preservedCalled = false
-    var reportedState: AlpineRuntimeCacheState = .incomplete
-    let scanner = DriveScanner(
-        runner: runner,
-        anylinuxfsPath: "/stub/anylinuxfs",
-        scanTimeout: 10,
-        firstRunTimeout: 240,
-        cacheStateProvider: { reportedState },
-        cachePreserver: {
-            preservedCalled = true
-            reportedState = .notInitialized
-            return true
-        }
-    )
+@Test func productionDriveScannerListsThroughTheHelperWithoutAGuestCheck() async {
+    let helper = FakeDriveListingHelper()
+    let scanner = DriveScanner(helper: helper)
     await scanner.refresh()
-    #expect(preservedCalled, "DriveScanner should preserve an incomplete cache before attempting to list")
-    #expect(runner.calls.count == 1)
-    #expect(runner.calls[0].args == ["list"])
-}
-
-@MainActor
-@Test func driveScannerUsesFastDualProbesWhenCacheIsInitialized() async {
-    let runner = FakeListRunner()
-    var preservedCalled = false
-    let scanner = DriveScanner(
-        runner: runner,
-        anylinuxfsPath: "/stub/anylinuxfs",
-        scanTimeout: 10,
-        firstRunTimeout: 240,
-        cacheStateProvider: { .initialized },
-        cachePreserver: { preservedCalled = true; return true }
-    )
-    await scanner.refresh()
-    #expect(!preservedCalled)
-    // Initialized cache uses fast dual probes for Microsoft and Linux families
-    #expect(runner.calls.count == 2)
-    #expect(runner.calls[0].args == ["list", "--microsoft"])
-    #expect(runner.calls[1].args == ["list", "--linux"])
+    #expect(helper.callCount == 1)
+    #expect(scanner.drives.map(\.identifier) == ["disk4"])
 }
 
 @MainActor
@@ -448,8 +400,7 @@ private let sampleExtOutput = """
     let scanner = DriveScanner(
         runner: runner,
         anylinuxfsPath: "/stub/anylinuxfs",
-        scanTimeout: 10,
-        cacheStateProvider: { .initialized }
+        scanTimeout: 10
     )
     async let call1: Void = scanner.refresh()
     async let call2: Void = scanner.refresh()
@@ -458,77 +409,6 @@ private let sampleExtOutput = """
 
     // With single-flight deduplication, only 1 scan pass (2 probes: microsoft & linux) occurred, not 3 duplicate passes (6 probes)
     #expect(runner.calls.count == 2)
-}
-
-@MainActor
-@Test func driveScannerRetainsSetupTaskAcrossCallerCancellation() async throws {
-    let tempDirectory = FileManager.default.temporaryDirectory
-        .appendingPathComponent(UUID().uuidString, isDirectory: true)
-    try FileManager.default.createDirectory(
-        at: tempDirectory,
-        withIntermediateDirectories: true
-    )
-    defer { try? FileManager.default.removeItem(at: tempDirectory) }
-
-    let probeStarted = tempDirectory.appendingPathComponent("probe-started")
-    let releaseProbe = tempDirectory.appendingPathComponent("release-probe")
-    let slowList = tempDirectory.appendingPathComponent("slow-list")
-    try """
-    #!/bin/sh
-    : > "\(probeStarted.path)"
-    while [ ! -e "\(releaseProbe.path)" ]; do
-      sleep 0.01
-    done
-    echo "\(sampleExtOutput)"
-    exit 0
-    """.write(
-        to: slowList,
-        atomically: true,
-        encoding: .utf8
-    )
-    try FileManager.default.setAttributes(
-        [.posixPermissions: 0o755],
-        ofItemAtPath: slowList.path
-    )
-
-    let scanner = DriveScanner(
-        anylinuxfsPath: slowList.path,
-        scanTimeout: 10,
-        firstRunTimeout: 240,
-        cacheStateProvider: { .notInitialized }
-    )
-
-    let callerTask = Task {
-        await scanner.refresh()
-    }
-
-    // Wait until the detached probe has actually started
-    let clock = ContinuousClock()
-    let waitStart = clock.now
-    while !FileManager.default.fileExists(atPath: probeStarted.path) {
-        if clock.now - waitStart > .seconds(2) {
-            Issue.record("Probe failed to start within 2s")
-            return
-        }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-
-    #expect(scanner.isInitializingRuntime)
-
-    // Cancel the caller task (simulating the popover closing)
-    callerTask.cancel()
-    _ = await callerTask.result
-
-    // The background setup task must still be running and isInitializingRuntime must remain true!
-    #expect(scanner.isInitializingRuntime)
-
-    // Release the probe to finish
-    FileManager.default.createFile(atPath: releaseProbe.path, contents: nil)
-
-    // Await the scanner's completion
-    await scanner.waitForCurrentSetup()
-    #expect(!scanner.isInitializingRuntime)
-    #expect(!scanner.drives.isEmpty)
 }
 
 private struct ListCall: Equatable {
@@ -585,7 +465,7 @@ private final class FakeDriveListingHelper: DriveListingHelper {
 @MainActor
 @Test func driveScannerUsesPrivilegedHelperWhenAvailable() async {
     let helper = FakeDriveListingHelper()
-    let scanner = DriveScanner(helper: helper, cacheStateProvider: { .initialized })
+    let scanner = DriveScanner(helper: helper)
     await scanner.refresh()
 
     #expect(helper.callCount == 1)
@@ -609,20 +489,9 @@ private final class FakeDriveListingHelper: DriveListingHelper {
 }
 
 
-// D8: the app's guest lives in its own folder, not ~/.anylinuxfs.
-@MainActor @Test func appCacheStateReadsTheAppsOwnProfileFolder() throws {
+// D8: the app's guest and logs live in its own folders, not ~/.anylinuxfs.
+@MainActor @Test func appProductFoldersAreTheAppsOwn() {
     let home = URL(fileURLWithPath: "/Users/someone")
     #expect(appProfileDirectory(home: home).path == "/Users/someone/Library/Application Support/ntfsmac-app")
     #expect(appLogDirectory(home: home).path == "/Users/someone/Library/Logs/ntfsmac-app")
-
-    let profile = FileManager.default.temporaryDirectory.appendingPathComponent("app-profile-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: profile) }
-    #expect(DriveScanner.defaultCacheState(profileDirectory: profile) == .notInitialized)
-    let base = profile.appendingPathComponent("alpine-x")
-    try FileManager.default.createDirectory(at: base.appendingPathComponent("rootfs/bin"), withIntermediateDirectories: true)
-    try FileManager.default.createDirectory(at: base.appendingPathComponent("rootfs/usr/sbin"), withIntermediateDirectories: true)
-    for file in ["rootfs.ver", "rootfs/bin/bash", "rootfs/usr/sbin/rpc.nfsd"] {
-        try Data().write(to: base.appendingPathComponent(file))
-    }
-    #expect(DriveScanner.defaultCacheState(profileDirectory: profile) == .initialized)
 }

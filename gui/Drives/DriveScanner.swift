@@ -130,12 +130,6 @@ public enum DriveListParser {
 /// `list --microsoft` and `list --linux`. `DriveListParser.allowedFsTypes` then filters to
 /// ntfsmac's narrower scope (NTFS-family + ext2/3/4) client-side. Reuses `HelperShared`'s
 /// `PrivilegedCommandRunning`/`RealCommandRunner` seam (already used by `HelperService`) instead
-public enum AlpineRuntimeCacheState: Sendable, Equatable {
-    case initialized
-    case notInitialized
-    case incomplete
-}
-
 /// Seam over privileged drive listing via the Helper daemon.
 @MainActor
 public protocol DriveListingHelper: Sendable {
@@ -153,7 +147,6 @@ extension HelperClient: DriveListingHelper {}
 public final class DriveScanner: ObservableObject {
     @Published public private(set) var drives: [Drive] = []
     @Published public private(set) var lastError: String?
-    @Published public private(set) var isInitializingRuntime: Bool = false
     @Published public var isPopoverVisible: Bool = false
     /// Devices ntfsmac currently has mounted. When every listed drive is in here and no disk
     /// event arrived, the visible-popover safety-net timer skips its scan (T15).
@@ -166,12 +159,8 @@ public final class DriveScanner: ObservableObject {
     private let helper: (any DriveListingHelper)?
     private let anylinuxfsPath: String
     private let scanTimeout: TimeInterval
-    private let firstRunTimeout: TimeInterval
-    private let cacheStateProvider: @MainActor () -> AlpineRuntimeCacheState
-    private let cachePreserver: @MainActor () -> Bool
     private var pollTask: Task<Void, Never>?
     private var inFlightRefreshTask: Task<Void, Never>?
-    private var setupTask: Task<Void, Never>?
     private let diskEvents: (any DiskEventMonitoring)?
     private let debounceInterval: Duration
     private var diskEventsStarted = false
@@ -188,9 +177,6 @@ public final class DriveScanner: ObservableObject {
         helper: (any DriveListingHelper)? = nil,
         anylinuxfsPath: String = resolveAnylinuxfsPath(),
         scanTimeout: TimeInterval = 10,
-        firstRunTimeout: TimeInterval? = nil,
-        cacheStateProvider: (@MainActor () -> AlpineRuntimeCacheState)? = nil,
-        cachePreserver: (@MainActor () -> Bool)? = nil,
         diskEvents: (any DiskEventMonitoring)? = nil,
         debounceInterval: Duration = .milliseconds(1500)
     ) {
@@ -200,39 +186,13 @@ public final class DriveScanner: ObservableObject {
         self.helper = helper
         self.anylinuxfsPath = anylinuxfsPath
         self.scanTimeout = scanTimeout
-        self.firstRunTimeout = firstRunTimeout ?? (scanTimeout < 1 ? scanTimeout : 240)
-        if let cacheStateProvider {
-            self.cacheStateProvider = cacheStateProvider
-        } else if runner != nil {
-            self.cacheStateProvider = { .initialized }
-        } else {
-            self.cacheStateProvider = { Self.defaultCacheState() }
-        }
-        self.cachePreserver = cachePreserver ?? { Self.defaultPreserveCache() }
     }
 
     deinit {
         pollTask?.cancel()
         inFlightRefreshTask?.cancel()
-        setupTask?.cancel()
         debounceTask?.cancel()
         diskEvents?.stop()
-    }
-
-    public func checkCacheState() -> AlpineRuntimeCacheState {
-        cacheStateProvider()
-    }
-
-    public func simulateInitializingRuntime(_ initializing: Bool) {
-        self.isInitializingRuntime = initializing
-    }
-
-    public func waitForCurrentSetup() async {
-        if let setupTask {
-            await setupTask.value
-        } else if let inFlightRefreshTask {
-            await inFlightRefreshTask.value
-        }
     }
 
     private func awaitTaskWithCallerCancellation(_ task: Task<Void, Never>) async {
@@ -281,33 +241,11 @@ public final class DriveScanner: ObservableObject {
         }
     }
 
+    /// Lists drives through the helper (two family probes as root). Never depends on the guest:
+    /// the bundled guest is unpacked by the first mount (`cli/lib/runtime-alpine.sh`), and
+    /// listing never runs anylinuxfs's old network first boot.
     public func refresh() async {
         diskEventSinceLastScan = false
-        if let setupTask {
-            await awaitTaskWithCallerCancellation(setupTask)
-            return
-        }
-
-        var state = cacheStateProvider()
-        if state == .incomplete {
-            _ = cachePreserver()
-            state = cacheStateProvider()
-            if state == .incomplete {
-                state = .notInitialized
-            }
-        }
-
-        if state != .initialized {
-            isInitializingRuntime = true
-            let task = Task.detached(priority: .userInitiated) { [weak self] in
-                guard let self else { return }
-                await self.performFirstRunSetup()
-            }
-            self.setupTask = task
-            await awaitTaskWithCallerCancellation(task)
-            return
-        }
-
         if let existing = inFlightRefreshTask {
             await awaitTaskWithCallerCancellation(existing)
             return
@@ -319,38 +257,6 @@ public final class DriveScanner: ObservableObject {
         inFlightRefreshTask = task
         await awaitTaskWithCallerCancellation(task)
         inFlightRefreshTask = nil
-    }
-
-    private func performFirstRunSetup() async {
-        defer {
-            isInitializingRuntime = false
-            setupTask = nil
-        }
-
-        var binaryToRun = anylinuxfsPath
-        if runner == nil && !FileManager.default.isExecutableFile(atPath: binaryToRun) {
-            let deadline = Date().addingTimeInterval(5)
-            while Date() < deadline && !FileManager.default.isExecutableFile(atPath: binaryToRun) {
-                try? await Task.sleep(nanoseconds: 200_000_000)
-                let resolved = resolveAnylinuxfsPath()
-                if FileManager.default.isExecutableFile(atPath: resolved) {
-                    binaryToRun = resolved
-                    break
-                }
-            }
-        }
-
-        let probeResult: CommandResult
-        if let runner {
-            probeResult = runner.run(binaryToRun, ["list"])
-        } else {
-            probeResult = await Self.runOffMain(
-                binaryToRun,
-                ["list"],
-                timeout: firstRunTimeout
-            )
-        }
-        applyResults([probeResult])
     }
 
     private func performStandardScan() async {
@@ -404,58 +310,6 @@ public final class DriveScanner: ObservableObject {
         }
     }
 
-    public static func defaultCacheState(
-        profileDirectory: URL = appProfileDirectory(home: FileManager.default.homeDirectoryForCurrentUser)
-    ) -> AlpineRuntimeCacheState {
-        let fileManager = FileManager.default
-        let anylinuxfsDir = profileDirectory
-        guard let contents = try? fileManager.contentsOfDirectory(atPath: anylinuxfsDir.path) else {
-            return .notInitialized
-        }
-        let activeAlpineDirs = contents.filter { $0.hasPrefix("alpine-") && !$0.contains(".preserved-") }
-        guard !activeAlpineDirs.isEmpty else {
-            return .notInitialized
-        }
-        for dirName in activeAlpineDirs {
-            let base = anylinuxfsDir.appendingPathComponent(dirName)
-            let marker = base.appendingPathComponent("rootfs.ver")
-            let bash = base.appendingPathComponent("rootfs/bin/bash")
-            let nfsd = base.appendingPathComponent("rootfs/usr/sbin/rpc.nfsd")
-            if fileManager.fileExists(atPath: marker.path) &&
-               fileManager.fileExists(atPath: bash.path) &&
-               fileManager.fileExists(atPath: nfsd.path) {
-                return .initialized
-            }
-        }
-        return .incomplete
-    }
-
-    public static func defaultPreserveCache(
-        profileDirectory: URL = appProfileDirectory(home: FileManager.default.homeDirectoryForCurrentUser)
-    ) -> Bool {
-        let fileManager = FileManager.default
-        let anylinuxfsDir = profileDirectory
-        guard let contents = try? fileManager.contentsOfDirectory(atPath: anylinuxfsDir.path) else {
-            return false
-        }
-        let incompleteDirs = contents.filter { $0.hasPrefix("alpine-") && !$0.contains(".preserved-") }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withYear, .withMonth, .withDay, .withTime]
-        let stamp = formatter.string(from: Date()).replacingOccurrences(of: ":", with: "")
-        var preservedAny = false
-        for dirName in incompleteDirs {
-            let source = anylinuxfsDir.appendingPathComponent(dirName)
-            let target = anylinuxfsDir.appendingPathComponent("\(dirName).preserved-\(stamp)")
-            do {
-                try fileManager.moveItem(at: source, to: target)
-                preservedAny = true
-            } catch {
-                // Ignore if cannot move
-            }
-        }
-        return preservedAny
-    }
-
     /// Scans once now, then (T15):
     /// - on DiskArbitration appeared/disappeared events, debounced, which is the only time the list
     ///   can change;
@@ -471,8 +325,7 @@ public final class DriveScanner: ObservableObject {
             var isFirstPass = true
             while !Task.isCancelled {
                 guard let self else { break }
-                if !self.isInitializingRuntime && self.setupTask == nil
-                    && (isFirstPass || self.timerScanNeeded) {
+                if isFirstPass || self.timerScanNeeded {
                     await self.refresh()
                 }
                 isFirstPass = false
@@ -507,7 +360,7 @@ public final class DriveScanner: ObservableObject {
             try? await Task.sleep(for: debounceInterval)
             guard !Task.isCancelled, let self else { return }
             self.debouncedScanPending = false
-            guard !self.scanningSuspended, !self.isInitializingRuntime, self.setupTask == nil else { return }
+            guard !self.scanningSuspended else { return }
             await self.refresh()
         }
     }
@@ -539,16 +392,6 @@ public final class DriveScanner: ObservableObject {
             let microsoft = runner.run(executablePath, ["list", "--microsoft"], timeout: timeout)
             let linux = runner.run(executablePath, ["list", "--linux"], timeout: timeout)
             return (microsoft, linux)
-        }.value
-    }
-
-    private nonisolated static func runOffMain(
-        _ executablePath: String,
-        _ arguments: [String],
-        timeout: TimeInterval
-    ) async -> CommandResult {
-        await Task.detached(priority: .userInitiated) {
-            RealCommandRunner().run(executablePath, arguments, timeout: timeout)
         }.value
     }
 }
