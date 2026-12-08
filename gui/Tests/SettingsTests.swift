@@ -1,4 +1,5 @@
 import Foundation
+import ServiceManagement
 import Testing
 @testable import NtfsmacGUI
 
@@ -200,3 +201,12 @@ private func waitForLaunchAtLoginUpdate(_ settings: Settings) async {
     #expect(reloaded.preservePrivateRelay)
 }
 
+
+// A freshly installed app reports `.notFound` until it registers for the first time, so treating
+// that as "unavailable" disabled the toggle on every fresh install.
+@Test func launchAtLoginTreatsNotFoundAsOffSoAFreshInstallCanTurnItOn() {
+    #expect(RealLaunchAtLoginService.registrationStatus(for: .notFound) == .disabled)
+    #expect(RealLaunchAtLoginService.registrationStatus(for: .notRegistered) == .disabled)
+    #expect(RealLaunchAtLoginService.registrationStatus(for: .enabled) == .enabled)
+    #expect(RealLaunchAtLoginService.registrationStatus(for: .requiresApproval) == .requiresApproval)
+}

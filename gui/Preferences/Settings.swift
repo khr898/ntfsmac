@@ -34,15 +34,20 @@ public struct RealLaunchAtLoginService: LaunchAtLoginStatusProviding {
     public init() {}
 
     public var status: LaunchAtLoginRegistrationStatus {
-        switch SMAppService.mainApp.status {
-        case .notRegistered:
+        Self.registrationStatus(for: SMAppService.mainApp.status)
+    }
+
+    /// `.notFound` is what a freshly installed app reports until its first `register()`, so it
+    /// means "off", not "can't": the toggle stays usable, and a real failure surfaces from
+    /// `register()` itself.
+    public static func registrationStatus(for status: SMAppService.Status) -> LaunchAtLoginRegistrationStatus {
+        switch status {
+        case .notRegistered, .notFound:
             return .disabled
         case .enabled:
             return .enabled
         case .requiresApproval:
             return .requiresApproval
-        case .notFound:
-            return .unavailable
         @unknown default:
             return .unavailable
         }
