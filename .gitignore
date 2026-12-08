@@ -36,3 +36,6 @@ graphify-out/
 
 # Local next-version planning workspace (plans/tasks for agents) — never committed
 next_ver/
+
+# Built guest archive + GPL source bundle (build/build-guest.sh, build/guest-source.sh); shipped as release assets
+vendor/guest/
