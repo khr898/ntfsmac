@@ -40,7 +40,6 @@ main() {
   [[ -n "$tap" && -n "$version" && -n "$cli" && -n "$dmg" ]] || { usage; exit 1; }
 
   [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || die "version must be MAJOR.MINOR.BUILD, got '$version'"
-  local major_minor="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
   local formula="$tap/Formula/ntfsmac.rb" cask="$tap/Casks/ntfsmac.rb"
   [[ -f "$formula" && -f "$cask" ]] || die "$tap has no Formula/ntfsmac.rb and Casks/ntfsmac.rb"
   [[ -f "$cli" && -f "$dmg" ]] || die "release artifacts not found"
@@ -50,7 +49,7 @@ main() {
   # T16c: the release must carry the guest the first mount unpacks offline, and never the source bundle.
   local listing
   listing="$(tar -tzf "$cli")" || die "$cli is not a readable tarball"
-  grep -qE '^(\./)?vendor/guest/guest\.tar\.zst$' <<<"$listing" || die "the CLI tarball has no bundled guest"
+  grep -qE '^(\./)?vendor/guest/guest\.tar\.xz$' <<<"$listing" || die "the CLI tarball has no bundled guest"
   grep -qE '^(\./)?build/guest\.lock$' <<<"$listing" || die "the CLI tarball has no build/guest.lock"
   if grep -qF 'ntfsmac-guest-source' <<<"$listing"; then
     die "the CLI tarball carries the guest source bundle; attach it to the release on its own"
@@ -67,7 +66,7 @@ main() {
   cp "$formula" "$scratch/formula.rb"
   cp "$cask" "$scratch/cask.rb"
   replace_once "$scratch/formula.rb" '  url "https:\/\/github\.com\/khr898\/ntfsmac\/releases\/download\/[^"]*"' \
-    "  url \"https://github.com/khr898/ntfsmac/releases/download/v$major_minor/ntfsmac-cli-v$version.tar.gz\""
+    "  url \"https://github.com/khr898/ntfsmac/releases/download/v$version/ntfsmac-cli-v$version.tar.gz\""
   replace_once "$scratch/formula.rb" '  version "[^"]*"' "  version \"$version\""
   replace_once "$scratch/formula.rb" '  sha256 "[0-9a-f]{64}"' "  sha256 \"$cli_sha\""
   replace_once "$scratch/cask.rb" '  version "[^"]*"' "  version \"$version\""

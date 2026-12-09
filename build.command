@@ -398,8 +398,8 @@ package_cli() {
   section "CLI distribution"
   mkdir -p "$DIST_DIR" || fail "Could not create $DIST_DIR."
   "$REPO_ROOT/build/lib/guest-artifact.sh" || fail "The bundled guest is missing or stale (run build/build-guest.sh)."
-  tar -czf "$DIST_DIR/ntfsmac-cli.tar.gz" \
-    -C "$REPO_ROOT" --exclude 'vendor/guest/ntfsmac-guest-source*' --exclude '.DS_Store' \
+  tar -czf "$DIST_DIR/ntfsmac-cli.tar.gz" --uid 0 --gid 0 --uname root --gname root \
+    -C "$REPO_ROOT" --exclude 'vendor/guest/ntfsmac-guest-source*' --exclude '.DS_Store' --exclude '.claude' \
     install.sh vendor cli gui/Info.plist build/sources.lock build/lib/lock.sh build/guest.lock || \
     fail "The CLI archive could not be created."
   tar -tzf "$DIST_DIR/ntfsmac-cli.tar.gz" >/dev/null || fail "The CLI archive failed its integrity check."

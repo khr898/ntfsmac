@@ -214,9 +214,12 @@ PYEOF
 # embed $HOME (the builder's username) and the scratch build directory. The flags go through
 # --config so they join, not replace, each crate's own target rustflags (vmproxy's linker setup).
 rust_release_config() {
-  local target="$1"
-  printf 'target.%s.rustflags=["--remap-path-prefix=%s=~","--remap-path-prefix=%s=/build"]' \
-    "$target" "$HOME" "$CACHE_DIR"
+  local target="$1" real extra=""
+  # rustc records resolved paths, and macOS's $TMPDIR (/var/folders) resolves to /private/var/folders.
+  real="$(cd "$CACHE_DIR" 2>/dev/null && pwd -P)" || real=""
+  [[ -n "$real" && "$real" != "$CACHE_DIR" ]] && extra=",\"--remap-path-prefix=$real=/build\""
+  printf 'target.%s.rustflags=["--remap-path-prefix=%s=~","--remap-path-prefix=%s=/build"%s]' \
+    "$target" "$HOME" "$CACHE_DIR" "$extra"
 }
 
 build_vmproxy() {

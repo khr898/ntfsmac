@@ -71,6 +71,15 @@ run_source() {
   [ "$(grep -c 'bash-5.3.3' "$WORK/curl.calls")" -eq 1 ]
 }
 
+@test "guest-source: every entry is owned by root, never by the account that built it" {
+  run_source
+  [ "$status" -eq 0 ]
+  run tar -tvf "$WORK/src.tar"
+  [ "$status" -eq 0 ]
+  ! grep -qw -- "$(id -un)" <<<"$output" || false
+  [ -z "$(awk '$3 != "root" || $4 != "root"' <<<"$output")" ]
+}
+
 @test "guest-source: SOURCES.txt records the aports commit and the manifest" {
   run_source
   [ "$status" -eq 0 ]

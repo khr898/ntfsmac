@@ -137,8 +137,12 @@ init_rootfs_unlink_cgo_archive() {
 # panic locations end up in init-rootfs, and would otherwise embed $HOME (the builder's username,
 # via ~/.cargo/registry) and the scratch build directory.
 vmrunner_release_config() {
-  printf 'target.aarch64-apple-darwin.rustflags=["--remap-path-prefix=%s=~","--remap-path-prefix=%s=/build"]' \
-    "$HOME" "$CACHE_DIR"
+  local real extra=""
+  # rustc records resolved paths, and macOS's $TMPDIR (/var/folders) resolves to /private/var/folders.
+  real="$(cd "$CACHE_DIR" 2>/dev/null && pwd -P)" || real=""
+  [[ -n "$real" && "$real" != "$CACHE_DIR" ]] && extra=",\"--remap-path-prefix=$real=/build\""
+  printf 'target.aarch64-apple-darwin.rustflags=["--remap-path-prefix=%s=~","--remap-path-prefix=%s=/build"%s]' \
+    "$HOME" "$CACHE_DIR" "$extra"
 }
 
 build_vmrunner_sys() {

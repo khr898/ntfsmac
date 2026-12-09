@@ -16,7 +16,7 @@ privilege boundary) — don't re-litigate those in a PR without discussion first
   submodule).
 - CLI build/install: `./install.sh` (refuses non-arm64, ad-hoc signs, strips quarantine
   xattrs).
-- The Linux guest (`vendor/guest/guest.tar.zst`) isn't in git. Without it, `./install.sh` still
+- The Linux guest (`vendor/guest/guest.tar.xz`) isn't in git. Without it, `./install.sh` still
   works and the first mount downloads Alpine instead. To bundle it like a release does (offline
   first mount, and required by `./build.command`), run `build/build-all.sh`, then
   `build/build-guest.sh`. It boots the guest once on this Mac, so it needs network access and
@@ -58,7 +58,7 @@ privilege boundary) — don't re-litigate those in a PR without discussion first
    `build/guest.lock` and this checkout's runtime version.
 3. Rename the artifacts to `ntfsmac-cli-v<version>.tar.gz` and `ntfsmac-gui-v<version>.dmg`
    (`<version>` = `CFBundleShortVersionString.CFBundleVersion` from `gui/Info.plist`), and attach
-   both to the `v<major.minor>` GitHub release, plus `vendor/guest/ntfsmac-guest-source.tar` (the
+   both to the `v<version>` GitHub release, plus `vendor/guest/ntfsmac-guest-source.tar` (the
    GPL source for the guest's packages, see `THIRD_PARTY_LICENSES.md`).
 4. Point the tap at the release:
    `build/update-tap.sh --tap ../homebrew-ntfsmac --version <version> --cli <tarball> --dmg <dmg>`.

@@ -60,21 +60,21 @@ build() {
 @test "build-guest: archives the guest without the OCI layers and records its sha256 and runtime version" {
   build
   [ "$status" -eq 0 ]
-  [ -f "$OUT/guest.tar.zst" ]
-  ! tar -tf "$OUT/guest.tar.zst" | grep -q '^\./oci'
-  tar -tf "$OUT/guest.tar.zst" | grep -qx './rootfs.ver'
+  [ -f "$OUT/guest.tar.xz" ]
+  ! tar -tf "$OUT/guest.tar.xz" | grep -q '^\./oci'
+  tar -tf "$OUT/guest.tar.xz" | grep -qx './rootfs.ver'
   local sum
-  sum="$(shasum -a 256 "$OUT/guest.tar.zst" | cut -d' ' -f1)"
+  sum="$(shasum -a 256 "$OUT/guest.tar.xz" | cut -d' ' -f1)"
   grep -qx "GUEST_ARCHIVE_SHA256=$sum" "$WORK/guest.lock"
   grep -qxF "GUEST_RUNTIME_VERSION=$ALPINE_RUNTIME_VERSION" "$WORK/guest.lock"
-  grep -qx "GUEST_ARCHIVE=guest.tar.zst" "$WORK/guest.lock"
+  grep -qx "GUEST_ARCHIVE=guest.tar.xz" "$WORK/guest.lock"
 }
 
 @test "build-guest: xattrs, hardlinks and symlinks survive the round trip; host quarantine does not" {
   build
   [ "$status" -eq 0 ]
   mkdir "$WORK/x"
-  tar -x --xattrs -f "$OUT/guest.tar.zst" -C "$WORK/x"
+  tar -x --xattrs -f "$OUT/guest.tar.xz" -C "$WORK/x"
   [ "$(xattr -p user.containers.override_stat "$WORK/x/rootfs/bin/bash")" = "0:0:0100755" ]
   [ "$(xattr -sp user.containers.override_stat "$WORK/x/rootfs/bin/sh")" = "0:0:0120777" ]
   [ -L "$WORK/x/rootfs/bin/sh" ]
@@ -88,8 +88,8 @@ build() {
   xattr -w com.apple.metadata:kMDItemWhereFroms "https://example.invalid/from" "$CACHE/rootfs/etc/fstab"
   build
   [ "$status" -eq 0 ]
-  ! /usr/bin/tar -cf - @"$OUT/guest.tar.zst" | grep -aq 'com\.apple\.' || false
-  /usr/bin/tar -cf - @"$OUT/guest.tar.zst" | grep -aq 'user\.containers\.override_stat'
+  ! /usr/bin/tar -cf - @"$OUT/guest.tar.xz" | grep -aq 'com\.apple\.' || false
+  /usr/bin/tar -cf - @"$OUT/guest.tar.xz" | grep -aq 'user\.containers\.override_stat'
 }
 
 @test "build-guest: the manifest lists every installed package as name-version, sorted" {
@@ -106,7 +106,7 @@ build() {
   build
   [ "$status" -ne 0 ]
   [[ "$output" == *"HARD-STOP"* ]] || false
-  [ ! -e "$OUT/guest.tar.zst" ]
+  [ ! -e "$OUT/guest.tar.xz" ]
 }
 
 @test "build-guest: an incomplete cache is a HARD-STOP" {
@@ -136,16 +136,16 @@ build() {
   build
   [ "$status" -eq 0 ]
   local listing
-  listing="$(tar -tf "$OUT/guest.tar.zst")"
+  listing="$(tar -tf "$OUT/guest.tar.xz")"
   grep -qx './rootfs/var/log/' <<<"$listing"
   ! grep -q '^\./rootfs/var/log/.' <<<"$listing" || false
   ! grep -q '^\./rootfs/var/cache/apk/.' <<<"$listing" || false
   ! grep -q '^\./rootfs/tmp/.' <<<"$listing" || false
   # Header owner is root, never this Mac's user (unpacking runs as the user, so it is never applied).
-  ! tar -tvf "$OUT/guest.tar.zst" | grep -qF " $(id -un) " || false
-  [ "$(tar -tvf "$OUT/guest.tar.zst" | awk '{print $3, $4}' | sort -u)" = "root root" ]
+  ! tar -tvf "$OUT/guest.tar.xz" | grep -qF " $(id -un) " || false
+  [ "$(tar -tvf "$OUT/guest.tar.xz" | awk '{print $3, $4}' | sort -u)" = "root root" ]
   mkdir "$WORK/x"
-  tar -x --xattrs -f "$OUT/guest.tar.zst" -C "$WORK/x"
+  tar -x --xattrs -f "$OUT/guest.tar.xz" -C "$WORK/x"
   [ "$(find "$WORK/x" -mindepth 1 -exec stat -f %m {} + | sort -u)" = "946684800" ]
 }
 
@@ -153,11 +153,11 @@ build() {
   build
   [ "$status" -eq 0 ]
   local first
-  first="$(shasum -a 256 "$OUT/guest.tar.zst" | cut -d' ' -f1)"
+  first="$(shasum -a 256 "$OUT/guest.tar.xz" | cut -d' ' -f1)"
   touch "$CACHE/rootfs/etc/fstab"
   build
   [ "$status" -eq 0 ]
-  [ "$(shasum -a 256 "$OUT/guest.tar.zst" | cut -d' ' -f1)" = "$first" ]
+  [ "$(shasum -a 256 "$OUT/guest.tar.xz" | cut -d' ' -f1)" = "$first" ]
 }
 
 @test "build-guest: a guest holding this Mac's home path is a HARD-STOP" {
@@ -166,7 +166,7 @@ build() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"HARD-STOP"* ]] || false
   [[ "$output" == *"/etc/leak.conf"* ]] || false
-  [ ! -e "$OUT/guest.tar.zst" ]
+  [ ! -e "$OUT/guest.tar.xz" ]
   [ ! -e "$WORK/guest.lock" ]
 }
 
@@ -175,7 +175,15 @@ build() {
   build
   [ "$status" -ne 0 ]
   [[ "$output" == *"HARD-STOP"* ]] || false
-  [ ! -e "$OUT/guest.tar.zst" ]
+  [ ! -e "$OUT/guest.tar.xz" ]
+}
+
+@test "build-guest: a guest holding a macOS temp-directory path (a build path in a binary) is a HARD-STOP" {
+  printf 'panic at /private/var/folders/xy/abc123/T/ntfsmac-build/src/lib.rs\n' > "$CACHE/rootfs/etc/leak.bin"
+  build
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"HARD-STOP"* ]] || false
+  [ ! -e "$OUT/guest.tar.xz" ]
 }
 
 @test "build-guest: a guest holding a URL with a password is a HARD-STOP" {
@@ -184,7 +192,7 @@ build() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"HARD-STOP"* ]] || false
   [[ "$output" != *"s3cret"* ]] || false
-  [ ! -e "$OUT/guest.tar.zst" ]
+  [ ! -e "$OUT/guest.tar.xz" ]
 }
 
 @test "build-guest: empty virtual packages (the python3 placeholder) are left out of the manifest" {

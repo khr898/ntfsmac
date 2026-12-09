@@ -121,7 +121,7 @@ main() {
   } > "$stage/bundle/SOURCES.txt"
 
   mkdir -p "$(dirname "$out")"
-  /usr/bin/tar -c -f "$out.tmp" -C "$stage/bundle" SOURCES.txt aports distfiles || { rm -f "$out.tmp"; stop "writing the bundle failed"; }
+  /usr/bin/tar -c --uid 0 --gid 0 --uname root --gname root -f "$out.tmp" -C "$stage/bundle" SOURCES.txt aports distfiles || { rm -f "$out.tmp"; stop "writing the bundle failed"; }
   mv -f "$out.tmp" "$out"
   echo "guest-source: wrote $(basename "$out") ($(du -k "$out" | cut -f1) KiB, aports $commit)" >&2
 }

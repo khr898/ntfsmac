@@ -5,7 +5,7 @@
 # init-rootfs → vm-setup.sh → guest prune), into an empty scratch home, then:
 #   1. checks the result with tests/live/verify-trim.sh (hard gate),
 #   2. writes build/guest-manifest.txt (every installed Alpine package, name-version + origin),
-#   3. archives the guest cache (rootfs + rootfs.ver, no OCI layers) to vendor/guest/guest.tar.zst
+#   3. archives the guest cache (rootfs + rootfs.ver, no OCI layers) to vendor/guest/guest.tar.xz
 #      with bsdtar --xattrs: libkrun keeps guest ownership/mode in the user.containers.override_stat
 #      xattr, so xattrs, symlinks and hardlinks must survive (tests/build/build-guest.bats); every
 #      com.apple.* xattr and AppleDouble entry is dropped from the stream,
@@ -80,10 +80,10 @@ scrub_guest() {
 }
 
 # audit_guest_leaks <rootfs> — HARD-STOP if any file (binaries included) holds this Mac's home path,
-# any /Users/ path, its user or host name, or a URL with a password in it (a proxy, say). Prints the
-# files, never the matched text.
+# any /Users/ or macOS temp-directory (/var/folders/) path, its user or host name, or a URL with a
+# password in it (a proxy, say). Prints the files, never the matched text.
 audit_guest_leaks() {
-  local user host hits patterns=(-e "/Users/")
+  local user host hits patterns=(-e "/Users/" -e "/var/folders/")
   user="$(id -un)"
   host="$(hostname -s 2>/dev/null || true)"
   [[ "$HOME" != / && -n "$HOME" ]] && patterns+=(-e "$HOME")
@@ -168,10 +168,10 @@ main() {
   audit_guest_leaks "$cache/rootfs"
   fix_guest_times "$cache/rootfs.ver" "$cache/rootfs"
   mkdir -p "$out"
-  local archive="$out/guest.tar.zst" tmp_archive
-  tmp_archive="$(mktemp "$out/.guest.tar.zst.XXXXXX")"
+  local archive="$out/guest.tar.xz" tmp_archive
+  tmp_archive="$(mktemp "$out/.guest.tar.xz.XXXXXX")"
   if ! /usr/bin/tar -c --xattrs --no-mac-metadata --uid 0 --gid 0 --uname root --gname root --exclude ./oci -f - -C "$cache" ./rootfs.ver ./rootfs \
-      | drop_host_xattrs | /usr/bin/tar -c --zstd -f "$tmp_archive" @-; then
+      | drop_host_xattrs | /usr/bin/tar -c --xz -f "$tmp_archive" @-; then
     rm -f "$tmp_archive"
     stop "creating the guest archive failed"
   fi
@@ -181,8 +181,8 @@ main() {
   sum="$(shasum -a 256 "$archive" | cut -d' ' -f1)"
   {
     echo "# build/guest.lock — written by build/build-guest.sh; do not edit by hand."
-    echo "# The guest archive every release ships (vendor/guest/guest.tar.zst) and what it was built for."
-    echo "GUEST_ARCHIVE=guest.tar.zst"
+    echo "# The guest archive every release ships (vendor/guest/guest.tar.xz) and what it was built for."
+    echo "GUEST_ARCHIVE=guest.tar.xz"
     echo "GUEST_ARCHIVE_SHA256=$sum"
     echo "GUEST_RUNTIME_VERSION=$ALPINE_RUNTIME_VERSION"
   } > "$lock"

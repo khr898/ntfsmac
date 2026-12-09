@@ -1,5 +1,5 @@
 # build/guest.lock — written by build/build-guest.sh; do not edit by hand.
-# The guest archive every release ships (vendor/guest/guest.tar.zst) and what it was built for.
-GUEST_ARCHIVE=guest.tar.zst
-GUEST_ARCHIVE_SHA256=dc19185b3c11280159053bb5429db20dad4b0f3756b9eac2e21021167323e6ca
+# The guest archive every release ships (vendor/guest/guest.tar.xz) and what it was built for.
+GUEST_ARCHIVE=guest.tar.xz
+GUEST_ARCHIVE_SHA256=5aaf49bf4c5aa91f405f8e9722adb45f18ee744e574657cd462a440ea15e6fe8
 GUEST_RUNTIME_VERSION=ntfsmac-alpine-v2|tag=3.23.5|digest=sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c|anylinuxfs=8aa9ccd6504e64ca26ce769c1623ed1741c6b7d3|guest=3e9461014748
