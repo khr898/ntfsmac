@@ -29,6 +29,10 @@ STUB
 
   export NTFSMAC_ANYLINUXFS_BIN="$STUB_DIR/anylinuxfs"
   export HOME="$STUB_DIR/home"
+  # No bundled guest here: run as a developer install, the only kind allowed online first boot.
+  mkdir -p "$STUB_DIR/dev-guest"
+  : > "$STUB_DIR/dev-guest/online-setup-allowed"
+  export NTFSMAC_GUEST_ARCHIVE_DIR="$STUB_DIR/dev-guest"
   # shellcheck source=../../build/lib/lock.sh
   source "$REPO_ROOT/build/lib/lock.sh"
   # shellcheck source=../../cli/lib/runtime-alpine.sh

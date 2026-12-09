@@ -127,11 +127,19 @@ private func makeScanner(_ runner: CountingListRunner, _ events: FakeDiskEvents,
     let events = FakeDiskEvents()
     let scanner = makeScanner(runner, events)
     scanner.isPopoverVisible = true
+    let clock = ContinuousClock()
+    let start = clock.now
     scanner.startPolling(interval: .milliseconds(100))
-    try? await Task.sleep(for: .milliseconds(350))
-    // launch scan + at most 3 ticks in 350 ms
-    #expect(runner.calls >= 2)
-    #expect(runner.calls <= 8)
+    let callsPerScan = 2 // one scan = two `run` calls on the runner
+    // The timer does tick (launch scan + at least one more), however busy the machine is...
+    await waitUntil(timeout: .seconds(10)) { runner.calls >= 2 * callsPerScan }
+    #expect(runner.calls >= 2 * callsPerScan)
+    // ...but never faster than once per interval: measured against the time that really
+    // passed, not an assumed sleep, so a slow machine can't fail it.
+    try? await Task.sleep(for: .milliseconds(300))
+    let elapsedMs = (clock.now - start) / .milliseconds(1)
+    let ceiling = (Int(elapsedMs / 100) + 2) * callsPerScan // ticks that fit, + launch scan, + one in flight
+    #expect(runner.calls <= ceiling, "\(runner.calls) scans in \(Int(elapsedMs)) ms")
     scanner.stopPolling()
 }
 

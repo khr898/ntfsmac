@@ -66,6 +66,16 @@ public struct CLIMissingView: View {
         }
     }
 
+    /// The failed page's own buttons. Settings is the footer gear, not repeated here.
+    static let failedActions = ["Retry", "Copy details"]
+
+    /// The copy button says "Copied" for a moment after copying, so the click visibly did something.
+    static func copyLabel(justCopied: Bool) -> String {
+        justCopied ? "Copied" : failedActions[1]
+    }
+
+    @State private var justCopied = false
+
     private var presentation: Presentation {
         Self.presentation(for: stager.phase, idleGraceElapsed: idleGraceElapsed)
     }
@@ -129,7 +139,7 @@ public struct CLIMissingView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
         }
-        .frame(width: 300)
+        .frame(width: PanelMetrics.width)
         .fixedSize(horizontal: false, vertical: true)
         // `stageIfNeeded()` is idempotent (guarded by `didAttempt`) — safe to call again here in
         // case this view renders before `NtfsmacApp`'s own `.task(id: helperInstaller.state)`
@@ -176,11 +186,10 @@ public struct CLIMissingView: View {
             Text("Couldn't finish setup")
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Color.ntfsRed.opacity(0.95))
-            // The helper's own reason, verbatim: monospaced and selectable so it can go
-            // straight into a bug report; scrolls past ~6 lines instead of growing.
+            // Selectable so it can go straight into a bug report; scrolls past ~6 lines.
             ScrollView {
                 Text(reason)
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -197,7 +206,7 @@ public struct CLIMissingView: View {
             Button {
                 Task { await stager.retry() }
             } label: {
-                Text("Retry").frame(maxWidth: .infinity)
+                Text(Self.failedActions[0]).frame(maxWidth: .infinity)
             }
             .buttonStyle(.glassNeutral(colorScheme: colorScheme))
 
@@ -205,17 +214,23 @@ public struct CLIMissingView: View {
                 let pasteboard = NSPasteboard.general
                 pasteboard.clearContents()
                 pasteboard.setString(reason, forType: .string)
+                withAnimation(.easeOut(duration: 0.15)) { justCopied = true }
+                Task {
+                    try? await Task.sleep(nanoseconds: 1_600_000_000)
+                    withAnimation(.easeOut(duration: 0.2)) { justCopied = false }
+                }
             } label: {
-                Text("Copy details").frame(maxWidth: .infinity)
+                HStack(spacing: 5) {
+                    if justCopied {
+                        Image(systemName: "checkmark")
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                    Text(Self.copyLabel(justCopied: justCopied))
+                }
+                .frame(maxWidth: .infinity)
             }
             .buttonStyle(.glassFooter(colorScheme: colorScheme, foregroundOpacity: 0.65))
 
-            Button {
-                onOpenSettings()
-            } label: {
-                Text("Settings…").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glassFooter(colorScheme: colorScheme, foregroundOpacity: 0.65))
         }
         .padding(10)
     }

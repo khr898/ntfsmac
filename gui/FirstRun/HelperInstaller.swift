@@ -61,6 +61,7 @@ public struct RealHelperInstallService: HelperInstallService {
     private let jobCopyDictionary: @Sendable (CFString, CFString) -> CFDictionary?
     private let verificationPollDelayNanoseconds: UInt64
     private let verificationMaxAttempts: Int
+    private let setupApproval: SetupApprovalCarryOver
 
     public init(
         authorizationCreate: @escaping @Sendable () -> (OSStatus, AuthorizationRef?) = {
@@ -84,7 +85,8 @@ public struct RealHelperInstallService: HelperInstallService {
         },
         jobCopyDictionary: @escaping @Sendable (CFString, CFString) -> CFDictionary? = { SMJobCopyDictionary($0, $1)?.takeRetainedValue() },
         verificationPollDelayNanoseconds: UInt64 = 100_000_000,
-        verificationMaxAttempts: Int = 10
+        verificationMaxAttempts: Int = 10,
+        setupApproval: SetupApprovalCarryOver = .shared
     ) {
         self.authorizationCreate = authorizationCreate
         self.authorizationFree = authorizationFree
@@ -92,6 +94,7 @@ public struct RealHelperInstallService: HelperInstallService {
         self.jobCopyDictionary = jobCopyDictionary
         self.verificationPollDelayNanoseconds = verificationPollDelayNanoseconds
         self.verificationMaxAttempts = verificationMaxAttempts
+        self.setupApproval = setupApproval
     }
 
     /// `SMJobCopyDictionary` is the documented, real way to check whether a `SMJobBless`-style
@@ -122,7 +125,12 @@ public struct RealHelperInstallService: HelperInstallService {
                 return .failed("Authorization request failed (status \(status)).")
             }
         }
-        defer { authorizationFree(authRef) }
+        // On success the approval goes to the setup step that follows (one password for first
+        // setup); on any failure it is destroyed here.
+        var installed = false
+        defer {
+            if installed { setupApproval.deposit(authRef) } else { authorizationFree(authRef) }
+        }
 
         var cfError: Unmanaged<CFError>?
         guard jobBless(kSMDomainSystemLaunchd, label as CFString, authRef, &cfError) else {
@@ -150,6 +158,7 @@ public struct RealHelperInstallService: HelperInstallService {
             return .failed("Helper was installed, but launchd refused to register the service (it may be disabled in System Settings ▸ General ▸ Login Items & Extensions, or disabled via launchctl).")
         }
 
+        installed = true
         return .installed
     }
 }
@@ -201,6 +210,8 @@ public final class HelperInstaller: ObservableObject {
     private let label: String
     private let expectedVersion: String
     private let staleCheckTimeoutNanoseconds: UInt64
+    /// Installed helper file vs the app's embedded copy: true/false, or nil if either can't be read.
+    private let installedHelperMatchesApp: @Sendable () -> Bool?
 
     public init(
         service: any HelperInstallService = RealHelperInstallService(),
@@ -208,7 +219,8 @@ public final class HelperInstaller: ObservableObject {
         quarantineStripper: any QuarantineStripping = RealQuarantineStripper(),
         label: String = helperMachServiceName,
         expectedVersion: String = GeneratedCLIManifest.expectedTreeHashHex,
-        staleCheckTimeoutNanoseconds: UInt64 = 5_000_000_000
+        staleCheckTimeoutNanoseconds: UInt64 = 5_000_000_000,
+        installedHelperMatchesApp: (@Sendable () -> Bool?)? = nil
     ) {
         self.service = service
         self.staleDetector = staleDetector
@@ -216,6 +228,19 @@ public final class HelperInstaller: ObservableObject {
         self.label = label
         self.expectedVersion = expectedVersion
         self.staleCheckTimeoutNanoseconds = staleCheckTimeoutNanoseconds
+        self.installedHelperMatchesApp = installedHelperMatchesApp ?? {
+            Self.helperFilesMatch(
+                installed: URL(fileURLWithPath: "/Library/PrivilegedHelperTools/\(label)"),
+                bundled: Bundle.main.bundleURL.appendingPathComponent("Contents/Library/LaunchServices/\(label)")
+            )
+        }
+    }
+
+    /// Byte-for-byte (SHA-256) comparison; nil when either file can't be read.
+    public nonisolated static func helperFilesMatch(installed: URL, bundled: URL) -> Bool? {
+        guard let installedDigest = sha256OfRegularFile(installed),
+              let bundledDigest = sha256OfRegularFile(bundled) else { return nil }
+        return installedDigest == bundledDigest
     }
 
     /// First-run entry point: detect already-installed and skip (Do clause) — never re-prompts
@@ -288,6 +313,10 @@ public final class HelperInstaller: ObservableObject {
     /// or wedged helper actually fails, staleness detection resolves within
     /// `staleCheckTimeoutNanoseconds` and reads as stale, never blocks `installIfNeeded()` forever.
     private func isRegisteredHelperCurrent() async -> Bool {
+        // Instant and exact when both files are readable. Asking the helper instead can time out
+        // right after a Quit: launchd waits ~10 s before restarting a helper that just exited,
+        // which read as "stale" and reinstalled the helper on every restart.
+        if let matches = installedHelperMatchesApp() { return matches }
         guard let reported = await withStaleCheckTimeout({ [staleDetector] in try await staleDetector.version() }) else { return false }
         return reported == expectedVersion
     }
@@ -311,6 +340,11 @@ public final class HelperInstaller: ObservableObject {
     /// Unconditional install/reinstall — the one path both `installIfNeeded()` and any future
     /// "Reinstall privileged helper" caller use. Guards against a double-tap firing two
     /// concurrent `SMJobBless` calls (each would show its own OS auth prompt).
+    /// macOS won't replace an installed helper whose build number is higher than this app's, and
+    /// that older helper refuses this app. Reinstalling can't fix it, so it's a failure the user
+    /// resolves once (README Troubleshooting) instead of a password prompt on every menu open.
+    public static let olderHelperKeptMessage = "An older ntfsmac helper is still installed and macOS won't replace it. Remove it as described under Troubleshooting in the README, then press Retry."
+
     public func install() async {
         guard state != .installing else { return }
         state = .installing
@@ -320,7 +354,8 @@ public final class HelperInstaller: ObservableObject {
         }
         switch outcome {
         case .installed:
-            state = .installed
+            // "Installed" only means a job is registered; check it is this build's helper.
+            state = await isRegisteredHelperCurrent() ? .installed : .failed(Self.olderHelperKeptMessage)
         case .denied(let message):
             state = .denied(message)
         case .failed(let message):

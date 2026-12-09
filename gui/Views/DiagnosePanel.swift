@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 public enum DiagnosePanelPhase: Equatable, Sendable {
@@ -55,6 +56,18 @@ public struct DiagnoseSummaryRow: Equatable, Sendable, Identifiable {
 /// `View` below the same way `StatusIcon`/`SecurityIndicator` are, so `DiagnoseRunnerTests` can
 /// assert on parsed rows without a SwiftUI view-inspection dependency.
 public enum DiagnoseSummary {
+    /// What Diagnose's Copy puts on the clipboard: one line per row, problems marked.
+    public static func copyText(rows: [DiagnoseSummaryRow]) -> String {
+        let lines = rows.map { row in
+            let line = "\(row.label): \(row.value)"
+            switch row.status {
+            case .healthy, .informational: return line
+            case .warning, .unavailable: return "[\(row.status.rawValue)] \(line)"
+            }
+        }
+        return (["ntfsmac diagnostics"] + lines).joined(separator: "\n")
+    }
+
     public static func rows(for report: DiagnoseReport) -> [DiagnoseSummaryRow] {
         rows(for: report, mountState: nil)
     }
@@ -451,6 +464,26 @@ public struct DiagnosePanel: View {
     @ObservedObject public var runner: DiagnoseRunner
     public let mountState: MountState?
     public let onHide: (() -> Void)?
+    @State private var justCopied = false
+
+    static func copyLabel(justCopied: Bool) -> String { justCopied ? "Copied" : "Copy" }
+
+    /// The shown rows, or the error, as plain text; nil while there's nothing to copy.
+    private var copyableText: String? {
+        if let report = runner.report {
+            return DiagnoseSummary.copyText(rows: DiagnoseSummary.rows(for: report, mountState: mountState))
+        }
+        return runner.errorMessage.map { "ntfsmac diagnostics\n\($0)" }
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        withAnimation(.easeOut(duration: 0.15)) { justCopied = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+            withAnimation(.easeOut(duration: 0.2)) { justCopied = false }
+        }
+    }
 
     public init(runner: DiagnoseRunner) {
         self.runner = runner
@@ -477,8 +510,22 @@ public struct DiagnosePanel: View {
                     Text("Diagnostics")
                         .font(.caption.weight(.semibold))
                     Spacer()
+                    if let text = copyableText {
+                        Button {
+                            copy(text)
+                        } label: {
+                            Label(Self.copyLabel(justCopied: justCopied),
+                                  systemImage: justCopied ? "checkmark" : "doc.on.doc")
+                                .contentTransition(.opacity)
+                        }
+                        .buttonStyle(.textLink)
+                        .font(.caption)
+                        .foregroundStyle(justCopied ? Color.accentColor : .secondary)
+                        .accessibilityLabel(justCopied ? "Diagnostics copied" : "Copy diagnostics")
+                        .help("Copy these results as text")
+                    }
                     Button("Hide", action: onHide)
-                        .buttonStyle(.plain)
+                        .buttonStyle(.textLink)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .accessibilityLabel("Hide diagnostics")

@@ -13,6 +13,8 @@ final class FakeRunner: PrivilegedCommandRunning {
     private(set) var calls: [Call] = []
     private(set) var timeouts: [TimeInterval?] = []
     var stubbedResult = CommandResult(output: "ok", exitCode: 0)
+    /// Answers the next timed runs in order before falling back to `stubbedResult`.
+    var queuedTimedResults: [CommandResult] = []
 
     private(set) var pipedInputs: [String] = []
 
@@ -25,7 +27,7 @@ final class FakeRunner: PrivilegedCommandRunning {
     func run(_ executablePath: String, _ arguments: [String], timeout: TimeInterval) -> CommandResult {
         calls.append(Call(executablePath: executablePath, arguments: arguments))
         timeouts.append(timeout)
-        return stubbedResult
+        return queuedTimedResults.isEmpty ? stubbedResult : queuedTimedResults.removeFirst()
     }
 
     func runPipingStdin(_ input: String, to executablePath: String, _ arguments: [String]) -> CommandResult {
@@ -447,6 +449,31 @@ private final class UnknownSecurityCleanupRunner: PrivilegedCommandRunning {
     #expect(runner.calls[0].executablePath == "\(homebrewOptPrefix)/bin/ntfsmac")
 }
 
+// Uninstall leaves nothing behind: the now-empty com.khr898.ntfsmac folder the runtime lived in,
+// and the helper's own setup working folder, go too.
+@Test func uninstallAlsoRemovesTheRuntimeParentAndTheSetupWorkingFolder() async throws {
+    let stagingRoot = try makeStagingRoot()
+    defer { try? FileManager.default.removeItem(atPath: stagingRoot) }
+    let runner = FakeRunner()
+    runner.stubbedResult = CommandResult(output: "", exitCode: 0)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, stagingRoot: stagingRoot)
+    let (data, _) = await awaitReply { service.removeDependencies(authorization: testAuth(), reply: $0) }
+    #expect(data != nil)
+    let parent = (installPrefix as NSString).deletingLastPathComponent
+    #expect(parent == "/Library/Application Support/com.khr898.ntfsmac")
+    // rmdir only ever removes an empty folder, so anything else put there is kept.
+    #expect(runner.calls.contains(FakeRunner.Call(executablePath: "/bin/rmdir", arguments: [parent])))
+    #expect(runner.calls.contains(FakeRunner.Call(executablePath: "/bin/rm", arguments: ["-rf", stagingRoot])))
+}
+
+@Test func uninstallWithAnotherPrefixNeverTouchesThatPrefixsParent() async {
+    let runner = FakeRunner()
+    runner.stubbedResult = CommandResult(output: "", exitCode: 0)
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, ntfsmacPrefix: homebrewOptPrefix)
+    _ = await awaitReply { service.removeDependencies(authorization: testAuth(), reply: $0) }
+    #expect(!runner.calls.contains { $0.executablePath == "/bin/rmdir" })
+}
+
 @Test func removeDependenciesUsesInjectedNtfsmacPrefixOverride() async {
     let runner = FakeRunner()
     runner.stubbedResult = CommandResult(output: "", exitCode: 0)
@@ -584,6 +611,26 @@ private func makeStagedInstallScript(content: String = "#!/bin/sh\nexit 0\n") th
     #expect(runner.calls[0].arguments == ["--no-path-link", "--product", "app", "--prefix", installPrefix])
 }
 
+// The old drive-listing design left an empty `runtime/var` behind; setup removes it on upgrade.
+@Test func setupRemovesTheRetiredRuntimeStateFolder() async throws {
+    let (scriptPath, treeHash) = try makeStagedInstallScript()
+    defer { try? FileManager.default.removeItem(at: scriptPath.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
+    let stagingRoot = try makeStagingRoot()
+    defer { try? FileManager.default.removeItem(atPath: stagingRoot) }
+    let retired = FileManager.default.temporaryDirectory.appendingPathComponent("retired-var-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: retired.appendingPathComponent("log"), withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: retired) }
+
+    let runner = FakeRunner()
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, expectedCLITreeHash: treeHash, stagingRoot: stagingRoot, legacyStagedPrefix: "/nonexistent-legacy-prefix", retiredRuntimePaths: [retired.path])
+    _ = await awaitReply { service.stageCLI(installScriptPath: scriptPath.path, authorization: testAuth(), reply: $0) }
+    #expect(!FileManager.default.fileExists(atPath: retired.path))
+}
+
+@Test func theRetiredRuntimeStateFolderIsTheOldListingFolder() {
+    #expect(retiredRuntimeStatePaths == ["\(installPrefix)/var"])
+}
+
 @Test func stageCLIRejectsWhenContentHashDoesNotMatchPinnedValue() async throws {
     // Security review finding (2026-07-12, CRITICAL): path-shape validation alone let a caller
     // point at *any* writable directory ending in the right suffix. This is the actual fix —
@@ -716,11 +763,11 @@ private func makeStagingRoot() throws -> String {
     _ = chmod(script.path, 0o755)
 
     let offending = insecurePathComponent(atPath: script.path, requiredOwner: getuid())
-    #expect(offending == a.resolvingSymlinksInPath().path)
+    #expect(offending == realPath(a.path))
 
     _ = chmod(a.path, 0o755)
     _ = chmod(script.path, 0o777)
-    #expect(insecurePathComponent(atPath: script.path, requiredOwner: getuid()) == script.resolvingSymlinksInPath().path)
+    #expect(insecurePathComponent(atPath: script.path, requiredOwner: getuid()) == realPath(script.path))
 }
 
 @Test func releaseHelperIgnoresSkipRootPathEnv() throws {
@@ -840,13 +887,13 @@ private final class ExitSinkProbe: @unchecked Sendable {
 
 @Test func listDrivesRunsMicrosoftAndLinuxProbesSequentiallyAndCombinesOutput() async throws {
     let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("listDrivesTest-\(UUID().uuidString)")
-    let binDir = tmpDir.appendingPathComponent("bin")
-    try FileManager.default.createDirectory(at: binDir, withIntermediateDirectories: true)
+    let libDir = tmpDir.appendingPathComponent("libexec/ntfsmac/lib")
+    try FileManager.default.createDirectory(at: libDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tmpDir) }
 
-    let anylinuxfsPath = binDir.appendingPathComponent("anylinuxfs")
-    try "#!/bin/sh\nexit 0".write(to: anylinuxfsPath, atomically: true, encoding: .utf8)
-    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: anylinuxfsPath.path)
+    let script = libDir.appendingPathComponent("list-for-app.sh")
+    try "#!/bin/sh\nexit 0".write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
 
     let runner = FakeRunner()
     runner.stubbedResult = CommandResult(
@@ -869,17 +916,89 @@ private final class ExitSinkProbe: @unchecked Sendable {
     #expect(result.exitCode == 0)
     #expect(result.output.contains("disk4"))
     #expect(result.output.contains("BitLocker"))
-    #expect(runner.calls.count == 2)
-    // D8: anylinuxfs keeps its settings and logs inside the app's root-owned runtime tree, never
-    // root's own ~/.anylinuxfs, so removing the runtime leaves nothing behind.
-    let env = ["NTFSMAC_PROFILE_DIR=\(tmpDir.path)/var", "NTFSMAC_LOG_DIR=\(tmpDir.path)/var/log", anylinuxfsPath.path]
-    #expect(runner.calls[0].executablePath == "/usr/bin/env")
-    #expect(runner.calls[0].arguments == env + ["list", "--microsoft"])
-    #expect(runner.calls[1].arguments == env + ["list", "--linux"])
-    #expect(runner.timeouts == [10.0, 10.0])
+    // Regression: anylinuxfs ran against a root-owned state folder (runtime/var) and its guest
+    // setup, which runs as the user, failed with "permission denied", so nothing ever listed.
+    // The listing script uses the guest a mount uses. Preparing it (which may unpack the bundled
+    // guest) is its own step with its own time, so each listing can have a short limit.
+    #expect(runner.calls.map(\.executablePath) == [script.path, script.path, script.path])
+    #expect(runner.calls.map(\.arguments) == [["--prepare"], ["--microsoft"], ["--linux"]])
+    #expect(runner.timeouts == [90.0, 20.0, 45.0])
 }
 
-@Test func listDrivesRejectsWhenAnylinuxfsIsMissing() async throws {
+// Regression (2026-12-09): the first listing after a fresh install stalled inside
+// `anylinuxfs list` and the app waited out the whole 90 s with an empty list. A listing that
+// times out is now retried once, and the stall costs 20 s, not 90.
+@Test func aListingThatTimesOutIsRetriedOnce() async throws {
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("listDrivesRetry-\(UUID().uuidString)")
+    let libDir = tmpDir.appendingPathComponent("libexec/ntfsmac/lib")
+    try FileManager.default.createDirectory(at: libDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+    let script = libDir.appendingPathComponent("list-for-app.sh")
+    try "#!/bin/sh\nexit 0".write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+    let runner = FakeRunner()
+    let drive = CommandResult(output: "   4:  Microsoft Basic Data Media  224.2 GB   disk10s4\n", exitCode: 0)
+    runner.queuedTimedResults = [
+        CommandResult(output: "", exitCode: 0),
+        CommandResult(output: "command timed out", exitCode: RealCommandRunner.timeoutExitCode),
+        drive,
+        CommandResult(output: "", exitCode: 0),
+    ]
+    let service = HelperService(runner: runner, ntfsmacPrefix: tmpDir.path)
+    let (data, _) = await awaitReply { service.listDrives(reply: $0) }
+    let result = try #require(data.flatMap { try? JSONDecoder().decode(CommandResult.self, from: $0) })
+    #expect(result.exitCode == 0)
+    #expect(result.output.contains("disk10s4"))
+    #expect(runner.calls.map(\.arguments) == [["--prepare"], ["--microsoft"], ["--microsoft"], ["--linux"]])
+}
+
+// Regression (2026-12-09): right after a fresh helper install the guest setup hung past its 90s
+// limit after the guest had unpacked, and drives only appeared after Reinstall restarted it.
+@Test func aGuestSetupThatTimesOutIsRetriedOnce() async throws {
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("listDrivesPrepRetry-\(UUID().uuidString)")
+    let libDir = tmpDir.appendingPathComponent("libexec/ntfsmac/lib")
+    try FileManager.default.createDirectory(at: libDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+    let script = libDir.appendingPathComponent("list-for-app.sh")
+    try "#!/bin/sh\nexit 0".write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+    let runner = FakeRunner()
+    runner.queuedTimedResults = [
+        CommandResult(output: "command timed out", exitCode: RealCommandRunner.timeoutExitCode),
+        CommandResult(output: "", exitCode: 0),
+        CommandResult(output: "   4:  Microsoft Basic Data Media  224.2 GB   disk10s4\n", exitCode: 0),
+        CommandResult(output: "", exitCode: 0),
+    ]
+    let service = HelperService(runner: runner, ntfsmacPrefix: tmpDir.path)
+    let (data, _) = await awaitReply { service.listDrives(reply: $0) }
+    let result = try #require(data.flatMap { try? JSONDecoder().decode(CommandResult.self, from: $0) })
+    #expect(result.exitCode == 0)
+    #expect(result.output.contains("disk10s4"))
+    #expect(runner.calls.map(\.arguments) == [["--prepare"], ["--prepare"], ["--microsoft"], ["--linux"]])
+}
+
+@Test func aGuestThatCannotBePreparedIsReportedWithoutListing() async throws {
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("listDrivesPrep-\(UUID().uuidString)")
+    let libDir = tmpDir.appendingPathComponent("libexec/ntfsmac/lib")
+    try FileManager.default.createDirectory(at: libDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+    let script = libDir.appendingPathComponent("list-for-app.sh")
+    try "#!/bin/sh\nexit 0".write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+    let runner = FakeRunner()
+    runner.queuedTimedResults = [CommandResult(output: "mount: FATAL — the bundled guest is incomplete", exitCode: 1)]
+    let service = HelperService(runner: runner, ntfsmacPrefix: tmpDir.path)
+    let (data, _) = await awaitReply { service.listDrives(reply: $0) }
+    let result = try #require(data.flatMap { try? JSONDecoder().decode(CommandResult.self, from: $0) })
+    #expect(result.exitCode == 1)
+    #expect(result.output.contains("bundled guest is incomplete"))
+    #expect(runner.calls.map(\.arguments) == [["--prepare"]])
+}
+
+@Test func listDrivesRejectsWhenTheListingScriptIsMissing() async throws {
     let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("listDrivesMissing-\(UUID().uuidString)")
     let runner = FakeRunner()
     let service = HelperService(
@@ -889,7 +1008,7 @@ private final class ExitSinkProbe: @unchecked Sendable {
 
     let (data, error) = await awaitReply { service.listDrives(reply: $0) }
     #expect(data == nil)
-    #expect(error?.contains("rejected: anylinuxfs not found") == true)
+    #expect(error?.contains("rejected: drive listing script not found") == true)
     #expect(runner.calls.isEmpty)
 }
 
@@ -1420,4 +1539,56 @@ private func stageWithLegacyPrefix(marker: Bool, mounted: Bool) async throws -> 
 
 @Test func legacyStagedPrefixIsTheOldFixedCLIPrefix() {
     #expect(legacyHelperStagedPrefix == "/usr/local/ntfsmac")
+}
+
+// Regression: Foundation's resolvingSymlinksInPath() turns "/private/var/..." back into
+// "/var/...", so the ancestor walk inspected the /var *symlink* and refused every staged
+// install.sh under /private/var/db with "/var is not root-owned or is group/world-writable".
+@Test func thePathCheckWalksRealDirectoriesNotTheVarSymlink() {
+    #expect(insecurePathComponent(atPath: "/private/var/db") == "/private/var/db")
+
+    // A path the walk climbs through: whatever it reports must be a real directory or file.
+    let offending = insecurePathComponent(atPath: FileManager.default.temporaryDirectory.path, requiredOwner: getuid())
+    var info = stat()
+    #expect(offending.map { lstat($0, &info) == 0 && (info.st_mode & S_IFMT) != S_IFLNK } == true, "reported \(offending ?? "nil")")
+}
+
+// Regression: the helper "checked" Full Disk Access by opening /dev/rdisk0 as root. TCC never
+// guards raw devices, so it always said yes and the Full Disk Access guide could never show.
+@Test func fullDiskAccessIsProbedOnATCCGuardedFileNotARawDisk() {
+    #expect(fullDiskAccessProbePath == "/Library/Application Support/com.apple.TCC/TCC.db")
+}
+
+@Test func anUnreadableProbeFileMeansNoFullDiskAccess() throws {
+    let dir = try makeStagingRoot()
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    let guarded = dir + "/guarded"
+    FileManager.default.createFile(atPath: guarded, contents: Data("x".utf8))
+
+    #expect(fullDiskAccessGranted(probing: guarded) == true)
+    _ = chmod(guarded, 0)
+    #expect(fullDiskAccessGranted(probing: guarded) == false)
+    // No probe file means nothing to judge by: don't block the user on it.
+    #expect(fullDiskAccessGranted(probing: dir + "/missing") == true)
+}
+
+// The setup prompt read "install its command-line tools", which made the app's own setup look
+// like a separate CLI install. A right written by an older helper keeps its old prompt, so the
+// helper rewrites a right whose stored prompt is out of date.
+@Test func theSetupPromptDescribesFinishingSetup() {
+    #expect(PrivilegedOperation.install.prompt == "ntfsmac wants to finish setting up.")
+}
+
+@Test func aRightWithAnOutdatedPromptIsRewritten() {
+    var stored = PrivilegedOperation.ruleDefinition
+    stored["default-prompt"] = ["": "ntfsmac wants to install its command-line tools."]
+    #expect(OperationRights.needsRewrite(stored: stored, for: .install))
+
+    stored["default-prompt"] = ["": PrivilegedOperation.install.prompt]
+    #expect(OperationRights.needsRewrite(stored: stored, for: .install) == false)
+
+    var weaker = stored
+    weaker["shared"] = true
+    #expect(OperationRights.needsRewrite(stored: weaker, for: .install), "a weakened rule is still rewritten")
+    #expect(OperationRights.needsRewrite(stored: nil, for: .install), "a missing right is written")
 }

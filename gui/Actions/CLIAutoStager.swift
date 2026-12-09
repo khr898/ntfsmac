@@ -5,10 +5,16 @@ import HelperShared
 /// `HelperMounting` already uses, so tests never need a real `NSXPCConnection`.
 @MainActor
 public protocol CLIStaging {
+    /// Password-free check that the helper answers (its `version` call needs no approval).
+    func helperIsReachable() async -> Bool
     func stageCLI(installScriptPath: String) async throws -> CommandResult
 }
 
-extension HelperClient: CLIStaging {}
+extension HelperClient: CLIStaging {
+    public func helperIsReachable() async -> Bool {
+        (try? await version()) != nil
+    }
+}
 
 /// Explicit staging state (issue #29). The view used to infer "still setting up" from
 /// `lastFailureReason == nil`, so never-attempted, helper-unreachable and succeeded-but-missing
@@ -117,16 +123,13 @@ public final class CLIAutoStager: ObservableObject {
         phase = .idle
     }
 
-    /// Bounded retry for the *connection*, not the install: right after a fresh `SMJobBless`,
-    /// launchd has registered the job but the daemon process may not be listening yet, so the
-    /// very first XPC call here can lose that race and throw a connection-level error (Apple's
-    /// own "Couldn't communicate with a helper application.") that has nothing to do with
-    /// `install.sh` itself. Safe to blanket-retry any thrown error: `stageCLI` only ever throws
-    /// on its own input-validation guards or a broken connection — a real `install.sh` failure
-    /// always replies with XPC success (nonzero `exitCode`, handled below, never retried).
-    /// 6 attempts, `connectionRetryDelayNanoseconds` apart (~4s total by default) — matches
-    /// `HelperInstaller`'s existing bounded-wait budget for the same cold-daemon-spin-up race.
+    /// Right after a fresh `SMJobBless` the daemon may not be listening yet. That race is waited
+    /// out with the password-free `helperIsReachable()` check (6 tries, ~4 s by default), never by
+    /// retrying `stageCLI` itself: every `stageCLI` call needs its own administrator approval, so
+    /// retrying it asked for the password again and again when the helper refused the app.
     private static let connectionRetryAttempts = 6
+
+    static let unreachableHelperReason = "ntfsmac can't reach its helper. Open Settings and choose Reinstall to set it up again."
 
     private func attemptStage() async {
         phase = .staging
@@ -141,28 +144,29 @@ public final class CLIAutoStager: ObservableObject {
         }
 
         let installScriptPath = resourcesURL.appendingPathComponent("cli-src/install.sh").path
+        var reachable = false
         for attempt in 1...Self.connectionRetryAttempts {
-            do {
-                let result = try await helper.stageCLI(installScriptPath: installScriptPath)
-                // Silent-failure-hunter finding (2026-07-13, CRITICAL): `stageCLI` only *throws* on
-                // its own input-validation guards — a real `install.sh` failure (bad arch, codesign
-                // failure) still replies with XPC success, carrying a nonzero exitCode and the real
-                // diagnostic text in `result.output`. Discarding the result here silently dropped
-                // that text, contradicting this class's own doc comment about `lastFailureReason`.
-                guard result.exitCode == 0 else {
-                    return .failed(reason: result.output)
-                }
-                return .succeeded
-            } catch OperationAuthorizationError.cancelled {
-                // Never re-prompt on its own after the user dismissed the sheet; Retry asks again.
-                return .failed(reason: MountController.describe(OperationAuthorizationError.cancelled))
-            } catch {
-                guard attempt < Self.connectionRetryAttempts else {
-                    return .failed(reason: MountController.describe(error))
-                }
+            if await helper.helperIsReachable() {
+                reachable = true
+                break
+            }
+            if attempt < Self.connectionRetryAttempts {
                 try? await Task.sleep(nanoseconds: connectionRetryDelayNanoseconds)
             }
         }
-        return .failed(reason: "Setup did not complete.")
+        guard reachable else { return .failed(reason: Self.unreachableHelperReason) }
+
+        // One attempt, one approval. A failure is shown; only the user's Retry asks again.
+        do {
+            let result = try await helper.stageCLI(installScriptPath: installScriptPath)
+            // `stageCLI` only throws on its own guards or a broken connection; a real
+            // `install.sh` failure replies with a nonzero exitCode and its text in `output`.
+            guard result.exitCode == 0 else {
+                return .failed(reason: result.output)
+            }
+            return .succeeded
+        } catch {
+            return .failed(reason: MountController.describe(error))
+        }
     }
 }

@@ -110,6 +110,13 @@ Fix the first line it marks as a problem; `overall: degraded` means one of them 
 - **`Operation not permitted` from Terminal on a mounted drive**: the drive is writable, but
   Terminal needs Full Disk Access to write to it (System Settings → Privacy & Security → Full
   Disk Access). Finder works without it.
+- **"An older ntfsmac helper is still installed"**: macOS won't replace a helper that reports
+  a higher build number than the app's. Remove it, then press **Retry** in the app:
+
+  ```bash
+  sudo launchctl bootout system/com.khr898.ntfsmac.helper
+  sudo rm -f /Library/LaunchDaemons/com.khr898.ntfsmac.helper.plist /Library/PrivilegedHelperTools/com.khr898.ntfsmac.helper
+  ```
 - **"The disk you attached was not readable"**: usually a BitLocker or unpartitioned drive.
   Mount it by its whole-disk name, e.g. `ntfsmac mount disk4`.
 

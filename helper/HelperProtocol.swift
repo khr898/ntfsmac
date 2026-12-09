@@ -130,6 +130,10 @@ public let legacyHelperStagedPrefix = "/usr/local/ntfsmac"
 /// in `RealCommandRunner`, which is what left first-run setup spinning forever.
 public let helperStagingRoot = "/private/var/db/com.khr898.ntfsmac"
 
+/// Folders inside the runtime that no current code uses, removed on setup. `var` held
+/// anylinuxfs state for the old root-owned drive listing; listing now uses the user's guest.
+public let retiredRuntimeStatePaths = ["\(installPrefix)/var"]
+
 /// Legacy constant kept for API compatibility.
 /// Security review finding: the privileged helper runs as root and must NEVER resolve or execute
 /// binaries from `/opt/homebrew`, because on Apple Silicon macOS, `/opt/homebrew` is owned by the
@@ -182,7 +186,7 @@ public func isSecureRootOwnedExecutable(atPath path: String) -> Bool {
 /// symlink-resolved first, so the returned component is the real one. `requiredOwner` is 0 in
 /// production; tests pass their own uid to exercise the mode branch without being root.
 public func insecurePathComponent(atPath path: String, requiredOwner: uid_t = 0) -> String? {
-    let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+    let url = URL(fileURLWithPath: realPath(path))
     let resolvedPath = url.path
 
     var statBuf = stat()
@@ -209,6 +213,30 @@ public func insecurePathComponent(atPath path: String, requiredOwner: uid_t = 0)
     guard lstat("/", &rootStat) == 0, rootStat.st_uid == 0, (rootStat.st_mode & 0o022) == 0 else { return "/" }
 
     return nil
+}
+
+/// The kernel's canonical path (`realpath(3)`), or `path` unchanged when it can't be resolved
+/// (it then fails the checks on its own). Not `URL.resolvingSymlinksInPath()`: that maps
+/// "/private/var/..." back to "/var/...", which puts the `/var` symlink into the ancestor walk.
+func realPath(_ path: String) -> String {
+    guard let resolved = realpath(path, nil) else { return path }
+    defer { free(resolved) }
+    return String(cString: resolved)
+}
+
+/// A file macOS privacy protection (TCC) guards even from root: only a process with Full Disk
+/// Access can open it. Raw disks (`/dev/rdisk*`) are not guarded, so they can't tell.
+public let fullDiskAccessProbePath = "/Library/Application Support/com.apple.TCC/TCC.db"
+
+/// Whether this process can open `path`. "Not permitted" means no Full Disk Access; a missing
+/// file gives nothing to judge by, so it doesn't block the user.
+public func fullDiskAccessGranted(probing path: String) -> Bool {
+    let fd = Darwin.open(path, O_RDONLY)
+    if fd >= 0 {
+        Darwin.close(fd)
+        return true
+    }
+    return errno != EPERM && errno != EACCES
 }
 
 /// Refusal text for `RealCommandRunner`: names the offending component so a user-owned
@@ -582,6 +610,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
     private let fdaCheck: (@Sendable () -> Bool)?
     private let stagingRoot: String
     private let legacyStagedPrefix: String
+    private let retiredRuntimePaths: [String]
     private let authorizer: AuthorizationVerifying
     private let replayGuard: AuthorizationReplayGuard
     private let rightsRemover: @Sendable () -> Void
@@ -614,7 +643,8 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         exitSink: @Sendable @escaping () -> Void = { exit(0) },
         fdaCheck: (@Sendable () -> Bool)? = nil,
         stagingRoot: String = helperStagingRoot,
-        legacyStagedPrefix: String = legacyHelperStagedPrefix
+        legacyStagedPrefix: String = legacyHelperStagedPrefix,
+        retiredRuntimePaths: [String] = retiredRuntimeStatePaths
     ) {
         self.runner = runner
         if let ntfsmacPrefix {
@@ -627,6 +657,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         self.fdaCheck = fdaCheck
         self.stagingRoot = stagingRoot
         self.legacyStagedPrefix = legacyStagedPrefix
+        self.retiredRuntimePaths = retiredRuntimePaths
         self.authorizer = authorizer
         self.replayGuard = replayGuard
         self.rightsRemover = rightsRemover
@@ -783,6 +814,14 @@ public final class HelperService: NSObject, HelperXPCProtocol {
 
         var removedPaths = [prefix]
         _ = runner.run("/bin/rm", ["-rf", prefix])
+        // The app's own runtime sits in a com.khr898.ntfsmac folder of its own; rmdir removes it
+        // only if nothing else is in it. Any other prefix's parent is never touched.
+        if prefix == installPrefix {
+            _ = runner.run("/bin/rmdir", [(prefix as NSString).deletingLastPathComponent])
+        }
+        // The helper's setup working folder (stageCLI), only ever ntfsmac's own.
+        _ = runner.run("/bin/rm", ["-rf", stagingRoot])
+        removedPaths.append(stagingRoot)
 
         if let home = Self.invokingUserHomeDirectory() {
             let statePaths = Self.appUserStatePaths(home: home)
@@ -814,7 +853,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         // Resolve symlinks before either check below — a component could be swapped between an
         // earlier look and this one otherwise (the same TOCTOU class `removeDependencies`'
         // immediate-recheck-before-delete already guards against elsewhere in this file).
-        let resolvedScriptPath = URL(fileURLWithPath: installScriptPath).resolvingSymlinksInPath()
+        let resolvedScriptPath = URL(fileURLWithPath: realPath(installScriptPath))
         guard FileManager.default.isExecutableFile(atPath: resolvedScriptPath.path) else {
             reply(nil, "rejected: \(installScriptPath) does not exist or isn't executable")
             return
@@ -857,6 +896,9 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             return
         }
         removeLegacyHelperStagedCLI()
+        for path in retiredRuntimePaths {
+            try? FileManager.default.removeItem(atPath: path)
+        }
         // Idempotency: if the installed CLI tree already matches this helper's pinned hash, skip
         // the reinstall. Without this, a new app build re-blesses the helper but `CLIAutoStager`
         // never re-stages (it skips on "any ntfsmac installed"), so the installed `ntfsmac` stays
@@ -915,24 +957,32 @@ public final class HelperService: NSObject, HelperXPCProtocol {
     public func listDrives(reply: @escaping (Data?, String?) -> Void) {
         Self.mutationLock.lock()
         defer { Self.mutationLock.unlock() }
-        let prefix = resolvePrefix()
-        let prefixBin = "\(prefix)/bin/anylinuxfs"
-        let anylinuxfs = FileManager.default.isExecutableFile(atPath: prefixBin) ? prefixBin : resolveAnylinuxfsPath()
-        guard FileManager.default.isExecutableFile(atPath: anylinuxfs) else {
-            reply(nil, "rejected: anylinuxfs not found or not executable at \(anylinuxfs)")
+        // Lists through the guest a GUI mount uses (the user's ntfsmac-app folder), prepared from
+        // the bundled guest first when needed. A root-owned state folder can't work: anylinuxfs
+        // sets its guest up as the user, which failed with "permission denied" and listed nothing.
+        let script = "\(resolvePrefix())/libexec/ntfsmac/lib/list-for-app.sh"
+        guard FileManager.default.isExecutableFile(atPath: script) else {
+            reply(nil, "rejected: drive listing script not found or not executable at \(script)")
             return
         }
-        // `/usr/bin/env` passes the runner's root-path check itself, so anylinuxfs gets the same
-        // check here explicitly before it is ever run as root.
-        if geteuid() == 0 && !isSecureRootOwnedExecutable(atPath: anylinuxfs) {
-            reply(nil, refusedExecutionMessage(for: anylinuxfs))
+        // The runner itself refuses a script whose path isn't root-owned and locked down.
+        // Preparing the guest (it may unpack the bundled one, a few seconds) is its own step, so
+        // each listing gets a short limit. A step that times out is retried once: the first run
+        // after a fresh install was seen to stall (a listing inside anylinuxfs; the setup after the
+        // guest had unpacked), and the retry is quick.
+        func retriedOnTimeout(_ argument: String, timeout: TimeInterval) -> CommandResult {
+            let first = runner.run(script, [argument], timeout: timeout)
+            guard first.exitCode == RealCommandRunner.timeoutExitCode else { return first }
+            return runner.run(script, [argument], timeout: timeout)
+        }
+        let prepare = retriedOnTimeout("--prepare", timeout: 90.0)
+        guard prepare.exitCode == 0 else {
+            encode(prepare, reply: reply)
             return
         }
-        // Run as root here, so anylinuxfs's settings and logs stay inside the root-owned runtime
-        // tree (removed with it) instead of root's own ~/.anylinuxfs.
-        let env = ["NTFSMAC_PROFILE_DIR=\(prefix)/var", "NTFSMAC_LOG_DIR=\(prefix)/var/log", anylinuxfs]
-        let microsoft = runner.run("/usr/bin/env", env + ["list", "--microsoft"], timeout: 10.0)
-        let linux = runner.run("/usr/bin/env", env + ["list", "--linux"], timeout: 10.0)
+        let microsoft = retriedOnTimeout("--microsoft", timeout: 20.0)
+        // Linux drives can need the guest VM started to be identified, so they get longer.
+        let linux = retriedOnTimeout("--linux", timeout: 45.0)
         let exitCode: Int32
         let combinedOutput: String
         if microsoft.exitCode == 0 || linux.exitCode == 0 {
@@ -966,19 +1016,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             reply(check())
             return
         }
-        let fd = Darwin.open("/dev/rdisk0", O_RDONLY)
-        if fd >= 0 {
-            Darwin.close(fd)
-            reply(true)
-        } else {
-            let fallbackFd = Darwin.open("/dev/disk0", O_RDONLY)
-            if fallbackFd >= 0 {
-                Darwin.close(fallbackFd)
-                reply(true)
-            } else {
-                reply(false)
-            }
-        }
+        reply(fullDiskAccessGranted(probing: fullDiskAccessProbePath))
     }
 
     public func uninstallHelper(authorization: Data, reply: @escaping (Data?, String?) -> Void) {

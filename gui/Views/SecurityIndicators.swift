@@ -198,7 +198,7 @@ public struct SecurityIndicatorsView: View {
                 Spacer()
                 if let onHide {
                     Button("Hide") { onHide() }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.textLink)
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(.secondary)
                         .accessibilityLabel("Hide Security")
@@ -256,7 +256,7 @@ public struct HiddenSecurityIndicatorsView: View {
                 .foregroundStyle(.secondary.opacity(0.7))
             Spacer()
             Button("Show") { onShow() }
-                .buttonStyle(.plain)
+                .buttonStyle(.textLink)
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Show Security")

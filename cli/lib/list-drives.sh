@@ -55,7 +55,14 @@ load_runtime_alpine_contract_for_list() {
 # the folders can't be set up, so anylinuxfs never falls back to the shared legacy location.
 use_product_dirs_for_anylinuxfs() {
   load_runtime_alpine_contract_for_list || return 1
-  runtime_alpine_use_dirs "$(runtime_alpine_resolve_home)"
+  local home
+  home="$(runtime_alpine_resolve_home)"
+  # Ready the guest first (offline, from the bundled one): anylinuxfs given no ready guest
+  # starts its own online setup.
+  if [[ "$(runtime_alpine_cache_state "$home" 2>/dev/null)" != initialized ]]; then
+    runtime_alpine_prepare_cache "$home" >&2 || return 1
+  fi
+  runtime_alpine_use_dirs "$home"
 }
 
 # list_mountable_drives — prints one tab-separated "ident<TAB>label<TAB>size<TAB>fstype" line

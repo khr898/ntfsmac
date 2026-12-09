@@ -84,6 +84,9 @@ public final class MountController: ObservableObject {
     @Published public internal(set) var errorMessage: String?
     @Published public private(set) var reconciliationWarning: String?
     @Published public private(set) var credentialRequiredDeviceID: String?
+    /// One short line shown inside the unlock card after a wrong key (never terminal output).
+    @Published public private(set) var credentialError: String?
+    static let wrongKeyMessage = "Wrong password or recovery key."
     /// Drives whose first security fetch is in flight (rendered as a spinner, at most ~3 s).
     @Published public private(set) var securityLoadingIDs: Set<String> = []
 
@@ -98,6 +101,10 @@ public final class MountController: ObservableObject {
     /// state until that call resolves; an authoritative empty snapshot during VM boot is not a
     /// completed unmount and must not make the UI offer a second Mount action.
     private var mountOperationsInFlight = 0
+    /// Drives the app itself is unmounting right now. Their share disappears before the helper
+    /// replies, which the background check must not take for an outside unmount and clean up
+    /// again (a second password sheet).
+    private var unmountsInFlight: Set<String> = []
     /// A status-only session can be a transient observation while macOS refreshes its mount
     /// table, or it can mean Finder removed the NFS share behind ntfsmac's back. Require the same
     /// inconsistency twice before asking the helper to tear down the orphaned anylinuxfs session.
@@ -258,6 +265,15 @@ public final class MountController: ObservableObject {
 
     public func dismissCredentialRequest() {
         credentialRequiredDeviceID = nil
+        credentialError = nil
+    }
+
+    /// A rejected key: ask again for the same drive, with a short reason, instead of failing
+    /// the whole page.
+    private func askAgainForKey(_ drive: Drive) {
+        credentialRequiredDeviceID = drive.identifier
+        credentialError = Self.wrongKeyMessage
+        recomputeAggregateState()
     }
 
     /// Refreshes GUI state from two independent host sources. An authoritative empty snapshot
@@ -292,6 +308,9 @@ public final class MountController: ObservableObject {
             // than turning an unrelated diagnostic outage into a privileged mutation later.
             pendingExternalUnmounts.removeAll()
         }
+
+        cleanupIDs.subtract(unmountsInFlight)
+        pendingExternalUnmounts.subtract(unmountsInFlight)
 
         if !cleanupIDs.isEmpty {
             var cleanupFailed = false
@@ -350,6 +369,7 @@ public final class MountController: ObservableObject {
 
         errorMessage = nil
         credentialRequiredDeviceID = nil
+        credentialError = nil
         reconciliationWarning = nil
         mountOperationsInFlight += 1
         appState.state = .mounting
@@ -421,14 +441,18 @@ public final class MountController: ObservableObject {
                 if result.output.contains("BITLOCKER_CREDENTIAL_REQUIRED") {
                     credentialRequiredDeviceID = drive.identifier
                     recomputeAggregateState()
-                } else if recoveryKey != nil || Self.isBitLockerCredentialError(result.output) {
-                    fail("Wrong password or recovery key.")
+                } else if recoveryKey != nil && Self.isBitLockerCredentialError(result.output) {
+                    askAgainForKey(drive)
+                } else if Self.isBitLockerCredentialError(result.output) {
+                    fail(Self.wrongKeyMessage)
                 } else {
                     fail(result.output)
                 }
             }
         } catch OperationAuthorizationError.cancelled {
             // The user dismissed the password sheet: nothing happened, nothing to report.
+        } catch HelperClientError.helper(let message) where recoveryKey != nil && message.hasPrefix("rejected: invalid BitLocker") {
+            askAgainForKey(drive)
         } catch {
             fail(Self.describe(error))
         }
@@ -447,6 +471,8 @@ public final class MountController: ObservableObject {
             targets = mountedDrives.map(\.id)
         }
         guard !targets.isEmpty else { return }
+        unmountsInFlight.formUnion(targets)
+        defer { unmountsInFlight.subtract(targets) }
         do {
             let result = targets.count == 1
                 ? try await helper.unmount(target: targets[0])
@@ -599,6 +625,9 @@ public final class MountController: ObservableObject {
         case HelperClientError.helper(let message):
             if message.contains("Couldn't communicate with a helper application") {
                 return "Couldn't communicate with the privileged helper. The background service is not running or may be disabled in System Settings ▸ General ▸ Login Items & Extensions (Allow in the Background). Run 'ntfsmac diagnose' for details."
+            }
+            if message.hasPrefix("rejected: not authorized for") {
+                return "macOS didn't confirm the administrator approval. Press Retry and enter your password when asked."
             }
             return message
         case HelperClientError.decode:

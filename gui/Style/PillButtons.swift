@@ -16,6 +16,11 @@ public struct GlassPillButtonStyle: ButtonStyle {
     public var fontWeight: Font.Weight = .medium
     /// macOS 26+ only: the role colour the Liquid Glass capsule is tinted with (nil = clear glass).
     public var glassTint: Color?
+    /// No pill is shorter than this, whatever its padding, so a label never ends up in a sliver.
+    public static let minimumHeight: CGFloat = 24
+    /// How far a pill sinks while held. Applied on every macOS: the Liquid Glass press effect
+    /// doesn't fire inside a panel that doesn't activate the app.
+    public static let pressedScale: CGFloat = 0.96
 
     public init(
         fill: Color, border: Color, foreground: Color,
@@ -34,30 +39,58 @@ public struct GlassPillButtonStyle: ButtonStyle {
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        let label = configuration.label
-            .font(.system(size: fontSize, weight: fontWeight))
-            .foregroundStyle(foreground)
-            .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, verticalPadding)
-        if #available(macOS 26, *) {
-            // Interactive glass gives the native press/hover response, so no manual opacity dip.
-            label.glassEffect(.regular.tint(glassTint).interactive(), in: Capsule())
-        } else {
-            approximation(label, isPressed: configuration.isPressed)
-        }
+        PillBody(style: self, configuration: configuration)
     }
+}
 
-    private func approximation(_ label: some View, isPressed: Bool) -> some View {
-        label
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(fill)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(border)
-            )
-            .opacity(isPressed ? 0.7 : 1.0)
+/// The pill itself: a view (not just a modifier chain) so it can track hover.
+private struct PillBody: View {
+    let style: GlassPillButtonStyle
+    let configuration: ButtonStyleConfiguration
+
+    var body: some View {
+        let label = configuration.label
+            .font(.system(size: style.fontSize, weight: style.fontWeight))
+            .foregroundStyle(style.foreground)
+            .padding(.horizontal, style.horizontalPadding)
+            .padding(.vertical, style.verticalPadding)
+            .frame(minHeight: GlassPillButtonStyle.minimumHeight)
+        Group {
+            if #available(macOS 26, *) {
+                label.glassEffect(.regular.tint(style.glassTint).interactive(), in: Capsule())
+            } else {
+                label
+                    .background(
+                        RoundedRectangle(cornerRadius: style.cornerRadius, style: .continuous)
+                            .fill(style.fill)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: style.cornerRadius, style: .continuous)
+                            .strokeBorder(style.border)
+                    )
+            }
+        }
+        .modifier(PressFeedback(isPressed: configuration.isPressed))
+    }
+}
+
+/// The one press/hover response every custom button shares: brightens on hover, sinks and dims
+/// while held, springs back on release. Applied on every macOS; the Liquid Glass press effect
+/// doesn't fire inside a panel that doesn't activate the app.
+struct PressFeedback: ViewModifier {
+    let isPressed: Bool
+    @State private var isHovered = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content
+            .brightness(isHovered && isEnabled ? 0.04 : 0)
+            .opacity(isPressed ? 0.75 : (isEnabled ? 1 : 0.5))
+            .scaleEffect(isPressed ? GlassPillButtonStyle.pressedScale : 1)
+            .animation(.spring(response: 0.22, dampingFraction: 0.7), value: isPressed)
+            .animation(.easeOut(duration: 0.15), value: isHovered)
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
     }
 }
 
@@ -90,7 +123,7 @@ public extension ButtonStyle where Self == GlassPillButtonStyle {
         GlassPillButtonStyle(fill: Color.ntfsYellow.opacity(0.1), border: Color.ntfsYellow.opacity(0.22), foreground: Color.ntfsYellow.opacity(0.78), glassTint: Color.ntfsYellow.opacity(0.18))
     }
 
-    /// Primary/install pill — "Install Helper…". Comp: `rgba(45,156,255,0.18)` fill / `0.3`
+    /// Primary/install pill — "Install Helper". Comp: `rgba(45,156,255,0.18)` fill / `0.3`
     /// border, full-width, semibold, slightly larger text (comp line 690).
     static func glassPrimary() -> GlassPillButtonStyle {
         GlassPillButtonStyle(fill: Color.ntfsBlue.opacity(0.18), border: Color.ntfsBlue.opacity(0.3), foreground: .ntfsBlue, verticalPadding: 8, fontSize: 12.5, fontWeight: .semibold, glassTint: Color.ntfsBlue.opacity(0.35))
@@ -102,24 +135,37 @@ public extension ButtonStyle where Self == GlassPillButtonStyle {
 public struct GlassIconButtonStyle: ButtonStyle {
     public var fill: Color
     public var border: Color
+    public static let pressedScale = GlassPillButtonStyle.pressedScale
 
     public func makeBody(configuration: Configuration) -> some View {
-        if #available(macOS 26, *) {
-            configuration.label
-                .frame(width: 30, height: 28)
-                .glassEffect(.regular.interactive(), in: Capsule())
-        } else {
-            approximation(configuration)
+        Group {
+            if #available(macOS 26, *) {
+                configuration.label
+                    .frame(width: 30, height: 28)
+                    .glassEffect(.regular.interactive(), in: Capsule())
+            } else {
+                configuration.label
+                    .frame(width: 30, height: 28)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(fill))
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(border))
+            }
         }
+        .modifier(PressFeedback(isPressed: configuration.isPressed))
     }
+}
 
-    private func approximation(_ configuration: Configuration) -> some View {
+/// Small text-only buttons ("Hide", "Show"): no chrome, same press/hover response as the rest.
+public struct TextLinkButtonStyle: ButtonStyle {
+    public static let pressedScale = GlassPillButtonStyle.pressedScale
+
+    public func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .frame(width: 30, height: 28)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(fill))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(border))
-            .opacity(configuration.isPressed ? 0.7 : 1.0)
+            .modifier(PressFeedback(isPressed: configuration.isPressed))
     }
+}
+
+public extension ButtonStyle where Self == TextLinkButtonStyle {
+    static var textLink: TextLinkButtonStyle { TextLinkButtonStyle() }
 }
 
 public extension ButtonStyle where Self == GlassIconButtonStyle {

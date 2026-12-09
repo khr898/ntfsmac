@@ -49,6 +49,9 @@ public struct DriveRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(drive.label.isEmpty ? drive.identifier : drive.label)
                         .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(drive.label.isEmpty ? drive.identifier : drive.label)
                     Text("\(drive.fsType.uppercased()) · /dev/\(drive.identifier)")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)

@@ -22,8 +22,16 @@ private final class FakeHelper: HelperMounting, MountSnapshotProviding {
         return try mountResult.get()
     }
 
+    /// When set, an unmount stays in progress until this stream yields, like one waiting on the
+    /// helper (its share already gone from the host).
+    var holdUnmount: AsyncStream<Void>?
+
     func unmount(target: String) async throws -> CommandResult {
         unmountCalls.append(target)
+        if let holdUnmount {
+            self.holdUnmount = nil // only the first unmount is held
+            for await _ in holdUnmount { break }
+        }
         return try unmountResult.get()
     }
 
@@ -279,11 +287,13 @@ private struct FakeReadOnlyChecker: MountReadOnlyChecking {
     #expect(description.contains("ntfsmac diagnose"))
 }
 
+// A wrong key keeps the unlock card open with one short line, ready to retry: never the
+// terminal output, and never the page-wide error state.
 @MainActor
-@Test func mountTranslatesBitLockerWrongPasskeyToConciseErrorMessage() async {
+@Test func aWrongBitLockerKeyReopensTheUnlockCardWithAShortMessage() async {
     let fake = FakeHelper()
     fake.mountResult = .success(CommandResult(
-        output: "cryptsetup failed: No key available with this passphrase.\ncommand failed with status: 2",
+        output: "anylinuxfs: starting VM\nkrun: vmnet ok\ncryptsetup failed: No key available with this passphrase.\ncommand failed with status: 2",
         exitCode: 1
     ))
     let appState = AppState()
@@ -292,8 +302,38 @@ private struct FakeReadOnlyChecker: MountReadOnlyChecking {
 
     await controller.mount(drive, recoveryKey: "wrong-key")
 
-    #expect(controller.errorMessage == "Wrong password or recovery key.")
-    #expect(appState.state == .error)
+    #expect(controller.credentialRequiredDeviceID == "disk7s1")
+    #expect(controller.credentialError == "Wrong password or recovery key.")
+    #expect(controller.errorMessage == nil)
+    #expect(appState.state != .error)
+}
+
+@MainActor
+@Test func aKeyTheHelperRefusesReadsTheSameShortWay() async {
+    let fake = FakeHelper()
+    fake.mountResult = .failure(HelperClientError.helper("rejected: invalid BitLocker password or recovery key"))
+    let appState = AppState()
+    let controller = MountController(helper: fake, readOnlyChecker: FakeReadOnlyChecker(isReadOnly: false), appState: appState)
+    let drive = Drive(identifier: "disk7s1", fsType: "BitLocker", label: "Secret", size: "128.0 GB")
+
+    await controller.mount(drive, recoveryKey: String(repeating: "x", count: 300))
+
+    #expect(controller.credentialError == "Wrong password or recovery key.")
+    #expect(controller.errorMessage == nil)
+}
+
+@MainActor
+@Test func startingANewUnlockClearsTheOldMessage() async {
+    let fake = FakeHelper()
+    fake.mountResult = .success(CommandResult(output: "No key available with this passphrase.", exitCode: 1))
+    let controller = MountController(helper: fake, readOnlyChecker: FakeReadOnlyChecker(isReadOnly: false), appState: AppState())
+    let drive = Drive(identifier: "disk7s1", fsType: "BitLocker", label: "Secret", size: "128.0 GB")
+    await controller.mount(drive, recoveryKey: "wrong")
+
+    controller.dismissCredentialRequest()
+
+    #expect(controller.credentialError == nil)
+    #expect(controller.credentialRequiredDeviceID == nil)
 }
 
 @MainActor
@@ -359,4 +399,27 @@ private struct FakeReadOnlyChecker: MountReadOnlyChecking {
     await controller.unmount()
     #expect(controller.errorMessage == nil)
     #expect(controller.mountedDrives.count == 1)
+}
+
+// Regression (2026-12-09): the 5 s background check ran during the user's own unmount, saw the
+// share gone, took it for an outside unmount and ran its own cleanup unmount: a second password
+// sheet, and EXTERNAL_UNMOUNT_CLEANUP_UNPROVEN when the user skipped it.
+@MainActor
+@Test func aBackgroundCheckDuringTheAppsOwnUnmountNeverUnmountsAgain() async {
+    let fake = FakeHelper()
+    let controller = MountController(helper: fake, readOnlyChecker: FakeReadOnlyChecker(isReadOnly: false), appState: AppState())
+    await controller.mount(sampleDrive)
+    let release = AsyncStream<Void>.makeStream()
+    fake.holdUnmount = release.stream
+
+    let unmounting = Task { await controller.unmount(driveID: sampleDrive.identifier) }
+    while fake.unmountCalls.isEmpty { await Task.yield() }
+    await controller.reconcile(knownDrives: [sampleDrive])
+
+    #expect(fake.unmountCalls == [sampleDrive.identifier])
+    #expect(controller.errorMessage == nil)
+    release.continuation.yield()
+    await unmounting.value
+    #expect(fake.unmountCalls == [sampleDrive.identifier])
+    #expect(controller.mountedDrives.isEmpty)
 }

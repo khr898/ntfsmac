@@ -9,6 +9,14 @@ final class FakeCLIStaging: CLIStaging {
     private(set) var calls: [Call] = []
     var stubbedResult = CommandResult(output: "ok", exitCode: 0)
     var stubbedError: Error?
+    /// Answers to the password-free reachability check, in order; then `true`.
+    var reachability: [Bool] = []
+    private(set) var reachabilityChecks = 0
+
+    func helperIsReachable() async -> Bool {
+        reachabilityChecks += 1
+        return reachability.isEmpty ? true : reachability.removeFirst()
+    }
 
     func stageCLI(installScriptPath: String) async throws -> CommandResult {
         calls.append(Call(installScriptPath: installScriptPath))
@@ -167,6 +175,7 @@ final class FakeCLIStaging: CLIStaging {
 
 @MainActor
 private final class DelayingCLIStaging: CLIStaging {
+    func helperIsReachable() async -> Bool { true }
     var onStage: (@MainActor () -> Void)?
     func stageCLI(installScriptPath: String) async throws -> CommandResult {
         onStage?()
@@ -317,4 +326,46 @@ private final class DelayingCLIStaging: CLIStaging {
     #expect(CLIStagingPhase.failed(reason: "why").diagnosticDetail == "why")
     #expect(CLIStagingPhase.staging.diagnosticDetail != nil)
     #expect(CLIStagingPhase.succeeded.diagnosticDetail != nil)
+}
+
+
+// Regression: every connection-level retry of `stageCLI` asked for a new approval, so a helper
+// that rejected the app (an older helper macOS refused to replace) meant endless password sheets.
+// Waiting for the helper costs no password; setup itself is one approval, one call.
+@MainActor @Test func aFailedSetupCallIsNeverRetriedWithAnotherPasswordPrompt() async {
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let helper = FakeCLIStaging()
+    helper.stubbedError = HelperClientError.helper("The connection to service named com.khr898.ntfsmac.helper was invalidated.")
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
+
+    await stager.stageIfNeeded()
+
+    #expect(helper.calls.count == 1, "one setup attempt = one approval")
+    #expect(stager.lastFailureReason != nil)
+}
+
+@MainActor @Test func aHelperThatWontAnswerFailsWithoutAskingForAPassword() async {
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let helper = FakeCLIStaging()
+    helper.reachability = Array(repeating: false, count: 50)
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
+
+    await stager.stageIfNeeded()
+
+    #expect(helper.calls.isEmpty, "no approval is requested for a helper that can't be reached")
+    #expect(helper.reachabilityChecks <= 10, "the wait is bounded")
+    #expect(stager.lastFailureReason?.contains("Settings") == true, "says how to fix it: reinstall the helper")
+}
+
+@MainActor @Test func aHelperStillStartingIsWaitedForBeforeTheOneSetupCall() async {
+    let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/bin/ntfsmac"])
+    let helper = FakeCLIStaging()
+    helper.reachability = [false, false, true]
+    let stager = CLIAutoStager(helper: helper, checker: checker, bundleResourcesURL: URL(fileURLWithPath: "/Applications/ntfsmac.app/Contents/Resources"), connectionRetryDelayNanoseconds: 1_000_000)
+
+    await stager.stageIfNeeded()
+
+    #expect(helper.reachabilityChecks == 3)
+    #expect(helper.calls.count == 1)
+    #expect(stager.phase == .succeeded)
 }

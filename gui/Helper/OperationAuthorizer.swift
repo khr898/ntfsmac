@@ -48,20 +48,102 @@ public protocol AuthorizationBackend: Sendable {
     func acquire(rightNames: [String]) throws -> (externalForm: Data, destroy: @Sendable () -> Void)
 }
 
+/// First setup's one exception to "a fresh approval per action": the approval the user just gave
+/// to install the helper is handed to the setup step that runs right after it, so first setup asks
+/// for the password once instead of twice.
+///
+/// Bounded on purpose: it holds at most one approval, only the `.install` action alone can take
+/// it, it can be taken once (the taker then owns and destroys it), and it is destroyed unclaimed
+/// after `lifetime`. macOS still decides: the helper's rule accepts a credential at most
+/// `PrivilegedOperation.credentialTimeout` seconds old, so a late setup step simply asks again.
+public final class SetupApprovalCarryOver: @unchecked Sendable {
+    public static let shared = SetupApprovalCarryOver()
+    /// Shorter than the rule's 30 s credential timeout, so a carried approval is never stale.
+    public static let lifetime: TimeInterval = 25
+
+    private let lock = NSLock()
+    private var held: (ref: AuthorizationRef, depositedAt: Date)?
+    private let free: @Sendable (AuthorizationRef) -> Void
+    private let now: @Sendable () -> Date
+    private let scheduleExpiry: Bool
+    private let lifetime: TimeInterval
+
+    init(
+        free: @escaping @Sendable (AuthorizationRef) -> Void = { AuthorizationFree($0, [.destroyRights]) },
+        now: @escaping @Sendable () -> Date = Date.init,
+        scheduleExpiry: Bool = true,
+        lifetime: TimeInterval = SetupApprovalCarryOver.lifetime
+    ) {
+        self.free = free
+        self.now = now
+        self.scheduleExpiry = scheduleExpiry
+        self.lifetime = lifetime
+    }
+
+    /// Keeps the install approval for the setup step; replaces (and destroys) any older one.
+    public func deposit(_ ref: AuthorizationRef) {
+        let previous: AuthorizationRef? = lock.withLock {
+            let old = held?.ref
+            held = (ref, now())
+            return old
+        }
+        if let previous { free(previous) }
+        guard scheduleExpiry else { return }
+        nonisolated(unsafe) let deposited = ref
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + lifetime) { [weak self] in
+            self?.discard(ifStill: deposited)
+        }
+    }
+
+    /// The install approval, once, and only for the setup step itself. The caller owns it after.
+    public func take(for operations: [PrivilegedOperation]) -> AuthorizationRef? {
+        guard operations == [.install] else { return nil }
+        let (fresh, stale): (AuthorizationRef?, AuthorizationRef?) = lock.withLock {
+            guard let current = held else { return (nil, nil) }
+            held = nil
+            return now().timeIntervalSince(current.depositedAt) <= lifetime ? (current.ref, nil) : (nil, current.ref)
+        }
+        if let stale { free(stale) }
+        return fresh
+    }
+
+    private func discard(ifStill ref: AuthorizationRef) {
+        let expired: AuthorizationRef? = lock.withLock {
+            guard let current = held, current.ref == ref else { return nil }
+            held = nil
+            return current.ref
+        }
+        if let expired { free(expired) }
+    }
+}
+
 public struct SystemAuthorizationBackend: AuthorizationBackend {
     /// Shows the sheet and acquires the right. Never `.preAuthorize`: for these rights macOS then
     /// returns success with no sheet and no right (kAuthorizationFlagCanNotPreAuthorize).
     public static let copyRightsFlags: AuthorizationFlags = [.interactionAllowed, .extendRights]
 
-    public init() {}
+    private let setupApproval: SetupApprovalCarryOver
+
+    public init(setupApproval: SetupApprovalCarryOver = .shared) {
+        self.setupApproval = setupApproval
+    }
 
     public func rightExists(_ rightName: String) -> Bool {
         AuthorizationRightGet(rightName, nil) == errAuthorizationSuccess
     }
 
     public func acquire(rightNames: [String]) throws -> (externalForm: Data, destroy: @Sendable () -> Void) {
-        var maybeRef: AuthorizationRef?
-        guard AuthorizationCreate(nil, nil, [], &maybeRef) == errAuthorizationSuccess, let ref = maybeRef else {
+        // First setup only: reuse the approval just given to install the helper. Asking it for
+        // the install right shows no sheet while that credential is fresh, a sheet if it isn't.
+        let carried = rightNames == [PrivilegedOperation.install.rightName]
+            ? setupApproval.take(for: [.install]) : nil
+        var maybeRef: AuthorizationRef? = carried
+        if maybeRef == nil {
+            guard AuthorizationCreate(nil, nil, [], &maybeRef) == errAuthorizationSuccess else {
+                throw OperationAuthorizationError.denied(errAuthorizationInternal)
+            }
+        }
+        guard let ref = maybeRef else {
             throw OperationAuthorizationError.denied(errAuthorizationInternal)
         }
         // The ref is only ever freed once (OperationGrant.release is idempotent), so handing it

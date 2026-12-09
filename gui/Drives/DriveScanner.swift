@@ -2,6 +2,8 @@ import Foundation
 import HelperShared
 import os
 
+private let driveScannerLog = Logger(subsystem: "com.khr898.ntfsmac", category: "DriveScanner")
+
 /// One partition `anylinuxfs list` reports as mountable by ntfsmac: NTFS/BitLocker
 /// (the existing Windows set) or ext2/3/4. GUI-PLAN.md "Auto-detect compatible drives" —
 /// read-only, no privileged call (this unit's Don't clause: listing never goes through the
@@ -241,9 +243,8 @@ public final class DriveScanner: ObservableObject {
         }
     }
 
-    /// Lists drives through the helper (two family probes as root). Never depends on the guest:
-    /// the bundled guest is unpacked by the first mount (`cli/lib/runtime-alpine.sh`), and
-    /// listing never runs anylinuxfs's old network first boot.
+    /// Lists drives through the helper (two family probes, `cli/lib/list-for-app.sh`), which uses
+    /// the same guest a mount uses and unpacks the bundled guest first if it isn't ready yet.
     public func refresh() async {
         diskEventSinceLastScan = false
         if let existing = inFlightRefreshTask {
@@ -260,16 +261,20 @@ public final class DriveScanner: ObservableObject {
     }
 
     private func performStandardScan() async {
+        // With a helper, it is the only way to list: it uses the checked, prepared guest. Running
+        // anylinuxfs here as the user skipped those checks and left a half-built guest behind.
         if let helper {
             do {
                 let helperResult = try await helper.listDrives()
-                if helperResult.exitCode == 0 {
-                    applyResults([helperResult])
-                    return
+                if helperResult.exitCode != 0 {
+                    driveScannerLog.error("helper listDrives exited \(helperResult.exitCode, privacy: .public): \(helperResult.output, privacy: .public)")
                 }
+                applyResults([helperResult])
             } catch {
-                // Helper unavailable, not installed yet, or error; fall through to unprivileged runner
+                driveScannerLog.error("helper listDrives failed: \(String(describing: error), privacy: .public)")
+                applyResults([CommandResult(output: MountController.describe(error), exitCode: 1)])
             }
+            return
         }
 
         let microsoft: CommandResult

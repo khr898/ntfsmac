@@ -35,13 +35,13 @@ public struct ReleaseUpdateInfo: Equatable, Sendable, Codable {
         self.signatureData = signatureData
     }
 
-    /// Parses tags such as `v2.4.0` or `v2.3.040926`.
+    /// Parses tags such as `v2.4.0` or `v5.0.261209`.
     private static func parseTag(_ tag: String) -> (version: String, build: String) {
         let raw = tag.lowercased().hasPrefix("v") ? String(tag.dropFirst()) : tag
         let parts = raw.split(separator: ".").map(String.init)
         if parts.count == 3 {
             let last = parts[2]
-            // If the last component is a 6-digit date build (e.g. 040926)
+            // If the last component is a 6-digit date build (e.g. 261209)
             if last.count == 6, Int(last) != nil {
                 return (version: "\(parts[0]).\(parts[1])", build: last)
             }
@@ -72,20 +72,8 @@ public struct ReleaseUpdateInfo: Equatable, Sendable, Codable {
     private func isBuildNewer(newBuild: String, currentBuild: String) -> Bool {
         guard newBuild != currentBuild else { return false }
 
-        // If both are 6-digit DDMMYY builds (e.g. 040926)
-        if newBuild.count == 6, currentBuild.count == 6,
-           let newDay = Int(newBuild.prefix(2)),
-           let newMonth = Int(newBuild.dropFirst(2).prefix(2)),
-           let newYear = Int(newBuild.suffix(2)),
-           let curDay = Int(currentBuild.prefix(2)),
-           let curMonth = Int(currentBuild.dropFirst(2).prefix(2)),
-           let curYear = Int(currentBuild.suffix(2)) {
-            if newYear != curYear { return newYear > curYear }
-            if newMonth != curMonth { return newMonth > curMonth }
-            return newDay > curDay
-        }
-
-        // If numeric build numbers
+        // Year-first YYMMDD builds (5.0 on) order numerically, the same way macOS orders the
+        // helper's CFBundleVersion when deciding whether to replace it.
         if let newInt = Int(newBuild), let curInt = Int(currentBuild) {
             return newInt > curInt
         }

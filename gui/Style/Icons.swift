@@ -90,7 +90,7 @@ public struct MountAnywayGlyph: View {
     }
 }
 
-/// "Install Helper…" button icon.
+/// "Install Helper" button icon.
 public struct InstallHelperGlyph: View {
     public init() {}
 

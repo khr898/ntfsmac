@@ -4,12 +4,12 @@ import AppKit
 /// First-run helper-install prompt (GUI-PLAN.md "App shape": "No windows except Preferences and
 /// the first-run helper prompt"). Kicks off `installIfNeeded()` on appear; denial/failure renders
 /// `ui/prototype.html`'s "Error — Helper Missing" card (comp lines 636-711) — red icon-box header,
-/// message card, primary "Install Helper…" pill, and a footer so Quit/Settings stay reachable even
+/// message card, primary "Install Helper" pill, and a footer so Quit/Settings stay reachable even
 /// before the helper exists (previously this view had no footer at all — a real dead end).
 /// ponytail: the comp's card also shows a separate "Retry" button next to "Diagnose", but this
 /// app's `HelperInstaller` only exposes one unconditional `install()` path (Do clause: same path
-/// Preferences' "Reinstall…" uses) — a second button calling the identical action would be a fake
-/// distinction, so "Install Helper…" is the only action button; "Diagnose" is the other.
+/// Preferences' "Reinstall" uses) — a second button calling the identical action would be a fake
+/// distinction, so "Install Helper" is the only action button; "Diagnose" is the other.
 public struct FirstRunView: View {
     @ObservedObject public var installer: HelperInstaller
     @ObservedObject public var diagnoseRunner: DiagnoseRunner
@@ -59,7 +59,7 @@ public struct FirstRunView: View {
                                 NSWorkspace.shared.open(url)
                             }
                         } label: {
-                            Text("Login Items…")
+                            Text("Login Items")
                                 .font(.system(size: 11))
                                 .frame(maxWidth: .infinity)
                         }
@@ -90,7 +90,7 @@ public struct FirstRunView: View {
                 } label: {
                     HStack(spacing: 6) {
                         InstallHelperGlyph()
-                        Text("Install Helper…")
+                        Text("Install Helper")
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -133,7 +133,7 @@ public struct FirstRunView: View {
             footer
         }
         .padding(12)
-        .frame(width: 300)
+        .frame(width: PanelMetrics.width)
         .fixedSize(horizontal: false, vertical: true)
         .task {
             await installer.installIfNeeded()

@@ -59,8 +59,16 @@ private final class FakeStaleDetector: StaleHelperDetecting, Sendable {
         return try versionResult.get()
     }
 
+    /// When set, removing the stale helper doesn't work (it refuses the new app), so the next
+    /// install leaves it in place, as macOS does with a helper whose build number is higher.
+    var staleHelperSurvivesReinstall = false
+
     func uninstallStaleHelper() async throws -> CommandResult {
         uninstallCallCount += 1
+        if !staleHelperSurvivesReinstall {
+            versionResult = .success(testExpectedVersion)
+            hangsOnVersion = false
+        }
         return CommandResult(output: "uninstalled", exitCode: 0)
     }
 }
@@ -202,7 +210,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
 @Test func installStripsQuarantineBeforeEveryBlessAttempt() async {
     let service = FakeInstallService(alreadyInstalled: false, outcome: .installed)
     let stripper = FakeQuarantineStripper()
-    let installer = HelperInstaller(service: service, quarantineStripper: stripper, label: "com.khr898.ntfsmac.helper")
+    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), quarantineStripper: stripper, label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
 
     await installer.install()
     #expect(stripper.callCount == 1)
@@ -217,7 +225,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
 @MainActor
 @Test func installIfNeededBlessesWhenNotInstalled() async {
     let service = FakeInstallService(alreadyInstalled: false, outcome: .installed)
-    let installer = HelperInstaller(service: service, label: "com.khr898.ntfsmac.helper")
+    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
 
     await installer.installIfNeeded()
 
@@ -227,7 +235,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
 @MainActor
 @Test func installSurfacesDenialAsPlainLanguageState() async {
     let service = FakeInstallService(alreadyInstalled: false, outcome: .denied("Authorization was cancelled."))
-    let installer = HelperInstaller(service: service, label: "com.khr898.ntfsmac.helper")
+    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
 
     await installer.install()
 
@@ -237,7 +245,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
 @MainActor
 @Test func installSurfacesFailureAsPlainLanguageState() async {
     let service = FakeInstallService(alreadyInstalled: false, outcome: .failed("SMJobBless failed for an unknown reason."))
-    let installer = HelperInstaller(service: service, label: "com.khr898.ntfsmac.helper")
+    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
 
     await installer.install()
 
@@ -250,7 +258,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
     // there's no separate reinstall method; calling install() again after a denial is that
     // reuse, and it must be able to recover to .installed.
     let service = FakeInstallService(alreadyInstalled: false, outcome: .installed)
-    let installer = HelperInstaller(service: service, label: "com.khr898.ntfsmac.helper")
+    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
 
     await installer.install()
     #expect(installer.state == .installed)
@@ -265,7 +273,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
     // `.task { installIfNeeded() }`. A prior denial/failure must not cause a second `bless()`
     // call (and thus a second OS auth prompt) — only the explicit "Retry" button may do that.
     let service = CountingInstallService(alreadyInstalled: false, outcome: .denied("Authorization was denied — an administrator password is required."))
-    let installer = HelperInstaller(service: service, label: "com.khr898.ntfsmac.helper")
+    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
 
     await installer.installIfNeeded()
     #expect(installer.state == .denied("Authorization was denied — an administrator password is required."))
@@ -278,7 +286,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
 @MainActor
 @Test func installIfNeededDoesNotReattemptBlessAfterFailure() async {
     let service = CountingInstallService(alreadyInstalled: false, outcome: .failed("SMJobBless failed for an unknown reason."))
-    let installer = HelperInstaller(service: service, label: "com.khr898.ntfsmac.helper")
+    let installer = HelperInstaller(service: service, staleDetector: FakeStaleDetector(), label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
 
     await installer.installIfNeeded()
     #expect(service.blessCallCount == 1)
@@ -290,7 +298,7 @@ private final class BlockingInstallService: HelperInstallService, @unchecked Sen
 @MainActor
 @Test func secondInstallWhileFirstInFlightIsRejected() async {
     let blocking = BlockingInstallService()
-    let installer = HelperInstaller(service: blocking, label: "com.khr898.ntfsmac.helper")
+    let installer = HelperInstaller(service: blocking, staleDetector: FakeStaleDetector(), label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion)
 
     let firstTask = Task { await installer.install() }
     // bless() runs on a real background thread (DispatchQueue.global), not MainActor-serialized
@@ -372,7 +380,8 @@ private final class BlessCallTracker: @unchecked Sendable {
         jobBless: { _, _, _, _ in true },
         jobCopyDictionary: { _, _ in nil },
         verificationPollDelayNanoseconds: 0,
-        verificationMaxAttempts: 1
+        verificationMaxAttempts: 1,
+        setupApproval: SetupApprovalCarryOver(free: { _ in }, scheduleExpiry: false)
     )
     let outcome = service.bless(label: "com.khr898.ntfsmac.helper")
     guard case .failed(let message) = outcome else {
@@ -391,7 +400,8 @@ private final class BlessCallTracker: @unchecked Sendable {
         jobBless: { _, _, _, _ in true },
         jobCopyDictionary: { _, _ in [:] as CFDictionary },
         verificationPollDelayNanoseconds: 0,
-        verificationMaxAttempts: 1
+        verificationMaxAttempts: 1,
+        setupApproval: SetupApprovalCarryOver(free: { _ in }, scheduleExpiry: false)
     )
     let outcome = service.bless(label: "com.khr898.ntfsmac.helper")
     #expect(outcome == .installed)
@@ -409,7 +419,8 @@ private final class BlessCallTracker: @unchecked Sendable {
         },
         jobCopyDictionary: { _, _ in [:] as CFDictionary },
         verificationPollDelayNanoseconds: 0,
-        verificationMaxAttempts: 1
+        verificationMaxAttempts: 1,
+        setupApproval: SetupApprovalCarryOver(free: { _ in }, scheduleExpiry: false)
     )
     let outcome = service.bless(label: "com.khr898.ntfsmac.helper")
     guard case .failed = outcome else {
@@ -422,6 +433,7 @@ private final class BlessCallTracker: @unchecked Sendable {
 @MainActor
 @Test func realHelperInstallServiceKeepsAuthorizationAliveUntilBlessAndVerificationComplete() {
     let tracker = BlessCallTracker()
+    let setupApproval = SetupApprovalCarryOver(free: { _ in }, scheduleExpiry: false)
 
     let service = RealHelperInstallService(
         authorizationCreate: { (errAuthorizationSuccess, AuthorizationRef(bitPattern: 0xDEADBEEF)!) },
@@ -435,7 +447,8 @@ private final class BlessCallTracker: @unchecked Sendable {
             tracker.recordInstalledCheck()
         },
         verificationPollDelayNanoseconds: 0,
-        verificationMaxAttempts: 1
+        verificationMaxAttempts: 1,
+        setupApproval: setupApproval
     )
 
     let outcome = service.bless(label: "com.khr898.ntfsmac.helper")
@@ -443,6 +456,85 @@ private final class BlessCallTracker: @unchecked Sendable {
     #expect(tracker.receivedAuth == AuthorizationRef(bitPattern: 0xDEADBEEF)!)
     #expect(tracker.wasBlessCalledWhileAlive == true)
     #expect(tracker.wasInstalledCheckedWhileAlive == true)
-    #expect(tracker.wasFreed == true)
+    // Not destroyed here: handed on, once, to the setup step that follows (one password).
+    #expect(tracker.wasFreed == false)
+    #expect(setupApproval.take(for: [.install]) == AuthorizationRef(bitPattern: 0xDEADBEEF)!)
 }
 
+
+
+// Regression: macOS keeps an installed helper whose build number is higher than the app's. The
+// install then "succeeds" but the old helper stays and refuses this app, so every menu open
+// re-installed and asked for the password again. Now the install is checked, and a helper that
+// is still the old one is a clear failure that doesn't prompt again on its own.
+@MainActor
+@Test func anInstallThatLeavesTheOldHelperInPlaceFailsAndDoesNotPromptAgain() async {
+    let service = CountingInstallService(alreadyInstalled: true, outcome: .installed)
+    let staleDetector = FakeStaleDetector(versionResult: .failure(HelperClientError.proxyUnavailable))
+    staleDetector.staleHelperSurvivesReinstall = true
+    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion, staleCheckTimeoutNanoseconds: 50_000_000)
+
+    await installer.installIfNeeded()
+    #expect(installer.state == .failed(HelperInstaller.olderHelperKeptMessage))
+    #expect(service.blessCallCount == 1)
+
+    await installer.installIfNeeded()
+    #expect(service.blessCallCount == 1, "reopening the menu must not ask for the password again")
+}
+
+@MainActor
+@Test func aFreshInstallIsCheckedBeforeItCountsAsInstalled() async {
+    let service = CountingInstallService(alreadyInstalled: false, outcome: .installed)
+    let staleDetector = FakeStaleDetector(versionResult: .success("old-build-hash"))
+    staleDetector.staleHelperSurvivesReinstall = true
+    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion, staleCheckTimeoutNanoseconds: 50_000_000)
+
+    await installer.installIfNeeded()
+
+    #expect(installer.state == .failed(HelperInstaller.olderHelperKeptMessage))
+}
+
+// Regression: on restart the helper had just exited (Quit stops it) and launchd waited ~10 s
+// before starting it again. The 5 s version check timed out, read as "stale", and every restart
+// reinstalled the helper with a password prompt. The installed file is now compared with the
+// app's own copy first: identical means current, with no XPC round trip to wait on.
+@MainActor
+@Test func anInstalledHelperIdenticalToTheAppsCopyIsCurrentEvenIfItIsSlowToStart() async {
+    let service = CountingInstallService(alreadyInstalled: true, outcome: .installed)
+    let staleDetector = FakeStaleDetector()
+    staleDetector.hangsOnVersion = true
+    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion, staleCheckTimeoutNanoseconds: 50_000_000, installedHelperMatchesApp: { true })
+
+    await installer.installIfNeeded()
+
+    #expect(installer.state == .installed)
+    #expect(service.blessCallCount == 0, "no reinstall, no password prompt")
+    #expect(staleDetector.uninstallCallCount == 0)
+}
+
+@MainActor
+@Test func anInstalledHelperThatDiffersFromTheAppsCopyIsReplaced() async {
+    let service = CountingInstallService(alreadyInstalled: true, outcome: .installed)
+    let staleDetector = FakeStaleDetector(versionResult: .success(testExpectedVersion))
+    let installer = HelperInstaller(service: service, staleDetector: staleDetector, label: "com.khr898.ntfsmac.helper", expectedVersion: testExpectedVersion, staleCheckTimeoutNanoseconds: 50_000_000, installedHelperMatchesApp: { false })
+
+    await installer.installIfNeeded()
+
+    #expect(service.blessCallCount == 1, "a different helper build is replaced even if it answers")
+}
+
+@Test func theInstalledHelperIsComparedByContent() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("helper-match-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let installed = dir.appendingPathComponent("installed"), bundled = dir.appendingPathComponent("bundled")
+    try Data("same".utf8).write(to: installed)
+    try Data("same".utf8).write(to: bundled)
+    #expect(HelperInstaller.helperFilesMatch(installed: installed, bundled: bundled) == true)
+
+    try Data("other".utf8).write(to: bundled)
+    #expect(HelperInstaller.helperFilesMatch(installed: installed, bundled: bundled) == false)
+
+    #expect(HelperInstaller.helperFilesMatch(installed: dir.appendingPathComponent("missing"), bundled: bundled) == nil,
+            "unreadable means unknown, so the version check decides")
+}

@@ -338,7 +338,8 @@ private let sampleExtOutput = """
 
     let scanner = DriveScanner(
         anylinuxfsPath: fakeScript.path,
-        scanTimeout: 5
+        // What's under test is ordering, not the timeout: generous so a loaded machine can't trip it.
+        scanTimeout: 30
     )
     await scanner.refresh()
     #expect(scanner.lastError == nil)
@@ -477,19 +478,30 @@ private final class FakeDriveListingHelper: DriveListingHelper {
     #expect(scanner.drives[0].size == "16.1 GB")
 }
 
+// Regression: when the helper failed, the app ran anylinuxfs itself as the user. That skipped
+// the guest checks, started anylinuxfs's own network setup, was cut off after 10 s and left a
+// half-built guest ("Alpine runtime: Needs safe reinitialization"). The helper is now the only
+// way the app lists drives; a failure is shown and the last good list stays.
 @MainActor
-@Test func driveScannerFallsBackToRunnerWhenHelperThrows() async {
+@Test func aHelperFailureIsShownAndTheAppNeverRunsAnylinuxfsItself() async {
     let helper = FakeDriveListingHelper()
-    helper.shouldThrow = true
     let runner = FakeListRunner()
     let scanner = DriveScanner(runner: runner, helper: helper, anylinuxfsPath: "/stub/anylinuxfs")
     await scanner.refresh()
+    #expect(scanner.drives.map(\.identifier) == ["disk4"])
 
-    #expect(helper.callCount == 1)
-    #expect(runner.calls.count == 2)
-    #expect(scanner.drives.map(\.identifier) == ["disk4s2", "disk4s3"])
+    helper.shouldThrow = true
+    await scanner.refresh()
+    #expect(runner.calls.isEmpty, "no anylinuxfs run outside the helper")
+    #expect(scanner.lastError != nil)
+    #expect(scanner.drives.map(\.identifier) == ["disk4"], "the last good list stays")
+
+    helper.shouldThrow = false
+    helper.stubbedResult = CommandResult(output: "list-for-app: anylinuxfs not found", exitCode: 1)
+    await scanner.refresh()
+    #expect(runner.calls.isEmpty)
+    #expect(scanner.lastError == "list-for-app: anylinuxfs not found")
 }
-
 
 // D8: the app's guest and logs live in its own folders, not ~/.anylinuxfs.
 @MainActor @Test func appProductFoldersAreTheAppsOwn() {

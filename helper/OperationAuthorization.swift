@@ -27,7 +27,7 @@ public enum PrivilegedOperation: String, CaseIterable, Sendable {
         switch self {
         case .mount: "ntfsmac wants to mount a drive."
         case .unmount: "ntfsmac wants to unmount a drive."
-        case .install: "ntfsmac wants to install its command-line tools."
+        case .install: "ntfsmac wants to finish setting up."
         case .remove: "ntfsmac wants to remove its command-line tools and cached files."
         case .uninstall: "ntfsmac wants to remove its privileged helper."
         case .teardown: "ntfsmac wants to clean up network protection for a drive."
@@ -101,8 +101,22 @@ public enum OperationRights {
         isConfigured(operation) || configure(operation)
     }
 
+    /// Missing, weakened, or written with an older prompt. The prompt only changes the text
+    /// macOS shows; the per-call check (`ensureConfigured`) still looks at the rule alone.
+    public static func needsRewrite(stored: [String: Any]?, for operation: PrivilegedOperation) -> Bool {
+        guard let stored, matchesRule(stored) else { return true }
+        let prompt = (stored["default-prompt"] as? [String: String])?[""]
+        return prompt != operation.prompt
+    }
+
+    /// At helper start: writes any right that is missing, weakened, or carries an old prompt.
     public static func configureAll() {
-        for operation in PrivilegedOperation.allCases { _ = ensureConfigured(operation) }
+        for operation in PrivilegedOperation.allCases {
+            var definition: CFDictionary?
+            let stored = AuthorizationRightGet(operation.rightName, &definition) == errAuthorizationSuccess
+                ? definition as? [String: Any] : nil
+            if needsRewrite(stored: stored, for: operation) { _ = configure(operation) }
+        }
     }
 
     /// Best effort, for `uninstallHelper`.

@@ -208,7 +208,7 @@ public struct PreferencesView: View {
                     if installer.state == .installing {
                         ProgressView().controlSize(.small)
                     }
-                    Button("Reinstall…") {
+                    Button("Reinstall") {
                         Task {
                             await installer.install()
                             if installer.state == .installed {
@@ -230,7 +230,7 @@ public struct PreferencesView: View {
                     if uninstaller.state == .removingDependencies || uninstaller.state == .removingHelper {
                         ProgressView().controlSize(.small)
                     }
-                    Button("Uninstall…", role: .destructive) {
+                    Button("Uninstall", role: .destructive) {
                         uninstallConfirmation.request()
                     }
                     .disabled(
@@ -246,7 +246,7 @@ public struct PreferencesView: View {
             }
         }
         .padding(16)
-        .frame(width: 320)
+        .frame(width: PanelMetrics.width)
         .fixedSize(horizontal: false, vertical: true)
         .onAppear { settings.refreshLaunchAtLoginStatus() }
     }
@@ -389,9 +389,11 @@ public struct PreferencesView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer()
-            control()
+            Spacer(minLength: 8)
+            // Buttons and switches keep their natural width; the subtitle wraps instead.
+            control().fixedSize()
         }
         .glassCard()
     }

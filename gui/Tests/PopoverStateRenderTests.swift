@@ -47,9 +47,16 @@ private final class InstalledService: HelperInstallService {
     func bless(label: String) -> HelperInstallOutcome { .installed }
 }
 
+/// The helper reports this build, without any XPC to the real helper on the test machine.
+@MainActor
+private final class CurrentHelper: StaleHelperDetecting {
+    func version() async throws -> String { GeneratedCLIManifest.expectedTreeHashHex }
+    func uninstallStaleHelper() async throws -> CommandResult { CommandResult(output: "", exitCode: 0) }
+}
+
 @MainActor
 private func makeInstalledDependencies() async throws -> (helperInstaller: HelperInstaller, cliInstallChecker: CLIInstallChecker, cleanup: () -> Void) {
-    let installer = HelperInstaller(service: InstalledService())
+    let installer = HelperInstaller(service: InstalledService(), staleDetector: CurrentHelper())
     await installer.installIfNeeded()
     #expect(installer.state == .installed)
 
@@ -137,7 +144,7 @@ private func renderPopover(
     let size = renderPopover(
         appState: appState,
         mountController: MountController(helper: FakeHelper(), appState: appState),
-        helperInstaller: HelperInstaller(service: InstalledService()),
+        helperInstaller: HelperInstaller(service: InstalledService(), staleDetector: CurrentHelper()),
         cliInstallChecker: checker,
         navigation: navigation
     )
@@ -146,7 +153,7 @@ private func renderPopover(
 }
 
 @MainActor @Test func settingsRouteIsAvailableDuringCliRepair() async {
-    let helperInstaller = HelperInstaller(service: InstalledService())
+    let helperInstaller = HelperInstaller(service: InstalledService(), staleDetector: CurrentHelper())
     await helperInstaller.installIfNeeded()
     #expect(helperInstaller.state == .installed)
 
@@ -282,7 +289,9 @@ private func renderPopover(
     #expect(size != nil, "idle-with-drives popover (detected drive row + Refresh pill, no 'Other available' label) must render a non-empty image")
 }
 
-@MainActor @Test func bitLockerCredentialOverlayDoesNotResizePopoverWindow() async throws {
+// The unlock card floats over the page; the page only grows (never shrinks or changes width)
+// when it's shorter than the card, and returns to its own size on Cancel.
+@MainActor @Test func bitLockerCredentialCardFitsAndCancelRestoresThePage() async throws {
     let (helperInstaller, cliInstallChecker, cleanup) = try await makeInstalledDependencies()
     defer { cleanup() }
     let appState = AppState()
@@ -298,8 +307,10 @@ private func renderPopover(
     controller.dismissCredentialRequest()
     let cancelledSize = renderPopover(appState: appState, mountController: controller, helperInstaller: helperInstaller, cliInstallChecker: cliInstallChecker, driveScanner: scanner)
 
-    #expect(promptSize == idleSize, "credential UI must be an overlay and never enlarge MenuBarExtra's NSPanel")
-    #expect(cancelledSize == idleSize, "Cancel must leave the popover at its original intrinsic size")
+    let idle = try #require(idleSize), prompt = try #require(promptSize)
+    #expect(prompt.width == idle.width)
+    #expect(prompt.height == max(idle.height, BitLockerUnlockCard.minimumPageHeight))
+    #expect(cancelledSize == idleSize, "Cancel must leave the popover at its original size")
 }
 
 // Mounted with a second unmounted drive available: the "Other available devices" section renders
@@ -341,7 +352,7 @@ private func renderPopover(
 }
 
 @MainActor @Test func cliMissingViewRendersProgressStateWithoutCollapsing() async throws {
-    let installer = HelperInstaller(service: InstalledService())
+    let installer = HelperInstaller(service: InstalledService(), staleDetector: CurrentHelper())
     await installer.installIfNeeded()
     let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/ntfsmac"])
     checker.check()
@@ -362,7 +373,7 @@ private func renderPopover(
 }
 
 @MainActor @Test func cliMissingViewRendersFailedStagingWithReasonWithoutCollapsing() async throws {
-    let installer = HelperInstaller(service: InstalledService())
+    let installer = HelperInstaller(service: InstalledService(), staleDetector: CurrentHelper())
     await installer.installIfNeeded()
     let checker = CLIInstallChecker(candidatePaths: ["/nonexistent/ntfsmac"])
     checker.check()

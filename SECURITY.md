@@ -43,14 +43,17 @@ time isn't SLA-backed, but security reports get priority over feature work.
   own right (`com.khr898.ntfsmac.<op>`: admin must authenticate, `shared=false` so no other request
   can reuse the approval, a 30-second `timeout` so the helper can check it, `allow-root=false`). The helper verifies it without UI, accepts each authorization at most once
   per operation, and refuses all mutating calls if a right is missing or was pre-created with a
-  weaker rule. The GUI destroys each authorization after its call. Read-only calls need none:
+  weaker rule. The GUI destroys each authorization after its call. One exception, on first setup:
+  the approval given to install the helper is handed to the setup step that runs right after it,
+  so setup asks for the password once. Only that step can take it, only once, and it is destroyed
+  unclaimed after 25 seconds (macOS itself accepts it for at most 30). Read-only calls need none:
 
   | Action | Password / Touch ID prompt |
   |---|---|
   | Mount a drive | every time |
   | Unmount a drive | every time |
   | Unmount all / Quit with drives mounted | once for all of them |
-  | First-run setup of the command-line tools | once per setup |
+  | First-run setup (helper install + setup) | once, covering both |
   | Uninstall ntfsmac (Preferences) | once (covers both removal steps) |
   | Listing drives, security status, Full Disk Access check | never (read-only) |
   | CLI `ntfsmac mount` / `unmount` / `uninstall` | every time (`sudo -k`, no cached sudo session) |

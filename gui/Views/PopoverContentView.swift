@@ -56,6 +56,30 @@ private struct HeaderStatusDot: View {
     }
 }
 
+/// Which page the panel shows. Resolved from setup state in one place, so a change of page is a
+/// single value change SwiftUI can animate.
+public enum PopoverPage: Hashable, Sendable {
+    case settings, fullDiskAccess, installHelper, finishSetup, drives
+
+    public static func resolve(
+        showingSettings: Bool, needsFullDiskAccess: Bool, helperInstalled: Bool, runtimeInstalled: Bool
+    ) -> PopoverPage {
+        if showingSettings { return .settings }
+        if needsFullDiskAccess { return .fullDiskAccess }
+        if !helperInstalled { return .installHelper }
+        if !runtimeInstalled { return .finishSetup }
+        return .drives
+    }
+}
+
+/// Shared motion so every page change and control feels the same.
+enum PanelMotion {
+    static let pageChange = Animation.spring(response: 0.32, dampingFraction: 0.88)
+    /// Settings slides in from the right, like a pushed page.
+    static var settingsTransition: AnyTransition { .move(edge: .trailing).combined(with: .opacity) }
+    static var pageTransition: AnyTransition { .opacity.combined(with: .scale(scale: 0.98, anchor: .top)) }
+}
+
 public struct PopoverContentView: View {
     @ObservedObject public var appState: AppState
     @ObservedObject public var driveScanner: DriveScanner
@@ -65,10 +89,14 @@ public struct PopoverContentView: View {
     @ObservedObject public var diagnoseRunner: DiagnoseRunner
     @ObservedObject public var helperInstaller: HelperInstaller
     @ObservedObject public var helperUninstaller: HelperUninstaller
+    @StateObject private var quitSequence = QuitSequence()
     @ObservedObject public var cliInstallChecker: CLIInstallChecker
     @ObservedObject public var cliAutoStager: CLIAutoStager
     @ObservedObject public var settings: Settings
     @ObservedObject public var updater: AppUpdateController
+    /// Open/closed state of the menu-bar panel (it is never torn down, so appear/disappear
+    /// no longer mean "the user is looking").
+    @ObservedObject public var presence: PanelPresence
     @StateObject private var navigation: PopoverNavigation
     public let finderOpener: FinderOpener
     public let helperClient: HelperClient
@@ -79,6 +107,7 @@ public struct PopoverContentView: View {
     @State private var showFDAPrompt = false
     @State private var bitLockerDrive: Drive?
     @State private var bitLockerRecoveryKey = ""
+    @FocusState private var bitLockerFieldFocused: Bool
     @State private var isExecutingStartupPipeline = false
 
     public init(
@@ -96,7 +125,8 @@ public struct PopoverContentView: View {
         finderOpener: FinderOpener,
         helperClient: HelperClient,
         navigation: PopoverNavigation,
-        updater: AppUpdateController = AppUpdateController()
+        updater: AppUpdateController = AppUpdateController(),
+        presence: PanelPresence = PanelPresence(isOpen: true)
     ) {
         self.appState = appState
         self.driveScanner = driveScanner
@@ -112,6 +142,7 @@ public struct PopoverContentView: View {
         self.finderOpener = finderOpener
         self.helperClient = helperClient
         self.updater = updater
+        self.presence = presence
         _navigation = StateObject(wrappedValue: navigation)
     }
 
@@ -172,15 +203,8 @@ public struct PopoverContentView: View {
                     await executeStartupHealthPipeline()
                 }
             }
-            .onAppear {
-                driveScanner.setPopoverVisible(true)
-                mountController.setPopoverVisible(true)
-                driveScanner.mountedDeviceIDs = mountController.mountedDriveIDs
-            }
-            .onDisappear {
-                driveScanner.setPopoverVisible(false)
-                mountController.setPopoverVisible(false)
-            }
+            .onAppear { panelVisibilityChanged(presence.isOpen) }
+            .onChange(of: presence.isOpen) { isOpen in panelVisibilityChanged(isOpen) }
             .onChange(of: mountController.mountedDriveIDs) { ids in
                 driveScanner.mountedDeviceIDs = ids
             }
@@ -194,9 +218,30 @@ public struct PopoverContentView: View {
             }
     }
 
-    @ViewBuilder
+    private var page: PopoverPage {
+        PopoverPage.resolve(
+            showingSettings: navigation.page == .settings,
+            needsFullDiskAccess: showFDAPrompt,
+            helperInstalled: helperInstaller.state == .installed,
+            runtimeInstalled: cliInstallChecker.isInstalled
+        )
+    }
+
+    /// One page at a time; a change of page slides/fades as one animation while the panel
+    /// glides to the new page's height.
     private var popoverRootView: some View {
-        if navigation.page == .settings {
+        ZStack(alignment: .top) {
+            currentPage
+                .id(page)
+                .transition(page == .settings ? PanelMotion.settingsTransition : PanelMotion.pageTransition)
+        }
+        .animation(PanelMotion.pageChange, value: page)
+    }
+
+    @ViewBuilder
+    private var currentPage: some View {
+        switch page {
+        case .settings:
             PreferencesView(
                 settings: settings,
                 installer: helperInstaller,
@@ -205,28 +250,26 @@ public struct PopoverContentView: View {
                 hasActiveMounts: !mountController.mountedDrives.isEmpty,
                 onBack: navigation.showMain
             )
-        } else if showFDAPrompt {
+        case .fullDiskAccess:
             FDAPromptView(
-                onOpenSettings: {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
-                        NSWorkspace.shared.open(url)
-                    }
-                    showFDAPrompt = false
-                    mountController.clearError()
+                // Stays up until the helper really has access: reopening the panel re-checks.
+                onOpenSettings: { NSWorkspace.shared.open(FDAPromptCopy.settingsURL) },
+                onRevealHelper: {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: FDAPromptCopy.helperPath)])
                 },
                 onCancel: {
                     showFDAPrompt = false
                     mountController.clearError()
                 }
             )
-        } else if helperInstaller.state != .installed {
+        case .installHelper:
             FirstRunView(
                 installer: helperInstaller,
                 diagnoseRunner: diagnoseRunner,
                 onOpenSettings: navigation.showSettings,
                 onQuit: quit
             )
-        } else if !cliInstallChecker.isInstalled {
+        case .finishSetup:
             // The app runs from its own runtime tree (D8), staged by the helper: without it
             // nothing below can work, so show setup progress or why it failed, never a dead UI.
             CLIMissingView(
@@ -235,9 +278,34 @@ public struct PopoverContentView: View {
                 onOpenSettings: navigation.showSettings,
                 onQuit: quit
             )
-        } else {
+        case .drives:
             mainContent
         }
+    }
+
+    /// Opening the panel re-checks health and drives; closing it stops the visible-only polling
+    /// and returns to the main page, so the next open starts where the user expects.
+    private func panelVisibilityChanged(_ isOpen: Bool) {
+        driveScanner.setPopoverVisible(isOpen)
+        mountController.setPopoverVisible(isOpen)
+        if isOpen {
+            driveScanner.mountedDeviceIDs = mountController.mountedDriveIDs
+            Task { await executeStartupHealthPipeline() }
+        } else {
+            navigation.showMain()
+            // Never keep a half-typed BitLocker key around after the panel closes.
+            if bitLockerDrive != nil || mountController.credentialRequiredDeviceID != nil {
+                bitLockerRecoveryKey = ""
+                bitLockerDrive = nil
+                mountController.dismissCredentialRequest()
+            }
+        }
+    }
+
+    /// Only the helper's definite "no" means Full Disk Access is missing. No answer (helper
+    /// restarting, XPC error) is not evidence of anything, so it must not show the guide.
+    nonisolated static func needsFullDiskAccess(helperAnswer: Bool?) -> Bool {
+        helperAnswer == false
     }
 
     /// Instant fast-path startup pipeline (<30ms when satisfied):
@@ -249,9 +317,7 @@ public struct PopoverContentView: View {
         isExecutingStartupPipeline = true
         defer { isExecutingStartupPipeline = false }
 
-        // Live kernel check on raw disk (<2ms)
-        let hasFDA = (try? await helperClient.checkFDA()) ?? false
-        showFDAPrompt = !hasFDA
+        showFDAPrompt = Self.needsFullDiskAccess(helperAnswer: try? await helperClient.checkFDA())
 
         // Drive discovery & mount table reconciliation
         await mountController.reconcile(knownDrives: driveScanner.drives)
@@ -385,16 +451,16 @@ public struct PopoverContentView: View {
             footer
         }
         .padding(12)
-        .frame(width: 320)
-        // ponytail: MenuBarExtra(.window) resizes its NSPanel over 2+ layout passes whenever
-        // any @Published state here changes — without an explicit vertical fixedSize, the
-        // panel briefly converges through a larger intermediate size before settling, which
-        // reads as "grow then shrink" on every button tap, not just ones that change content.
+        // Never shorter than the unlock card, so the card is never cut off.
+        .frame(width: PanelMetrics.width)
+        .frame(minHeight: isAskingForBitLockerKey ? BitLockerUnlockCard.minimumPageHeight : nil, alignment: .top)
+        // Natural height: the menu-bar panel sizes itself to exactly this.
         .fixedSize(horizontal: false, vertical: true)
-        // MenuBarExtra(.window) does not reliably shrink its NSPanel after a child changes the
-        // root view's intrinsic height. Keep credential UI in an overlay: it gets the existing
-        // popover's proposal and never participates in layout measurement, so Cancel cannot
-        // leave the larger black panel/shadow visible behind the collapsed content.
+        // Drives appearing, mounting and unmounting move into place instead of jumping.
+        .animation(PanelMotion.pageChange, value: mountController.mountedDriveIDs)
+        .animation(PanelMotion.pageChange, value: driveScanner.drives.map(\.identifier))
+        .animation(PanelMotion.pageChange, value: bitLockerDrive?.identifier ?? mountController.credentialRequiredDeviceID)
+        // Credential UI floats over the page instead of growing it.
         .overlay {
             bitLockerUnlockOverlay
         }
@@ -424,6 +490,10 @@ public struct PopoverContentView: View {
         }
     }
 
+    private var isAskingForBitLockerKey: Bool {
+        bitLockerDrive != nil || mountController.credentialRequiredDeviceID != nil
+    }
+
     /// Drives the scanner sees that aren't currently mounted — the "Other available" section.
     private var otherAvailableDrives: [Drive] {
         driveScanner.drives.filter { !mountController.mountedDriveIDs.contains($0.id) }
@@ -448,46 +518,36 @@ public struct PopoverContentView: View {
     private var bitLockerUnlockOverlay: some View {
         if let drive = bitLockerDrive ?? driveScanner.drives.first(where: { $0.identifier == mountController.credentialRequiredDeviceID }) {
             ZStack {
-                Color.black.opacity(0.18)
+                // Dims the page; clicks on it do nothing, so a stray click can't cancel the unlock.
+                Color.black.opacity(colorScheme == .dark ? 0.32 : 0.16)
                     .contentShape(Rectangle())
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Unlock \(drive.label.isEmpty ? drive.identifier : drive.label)")
-                        .font(.system(size: 13, weight: .semibold))
-                    SecureField("BitLocker password or recovery key", text: $bitLockerRecoveryKey)
-                        .textFieldStyle(.roundedBorder)
-                    HStack {
-                        Button("Cancel") {
-                            bitLockerRecoveryKey = ""
-                            bitLockerDrive = nil
-                            mountController.dismissCredentialRequest()
+                    .onTapGesture {}
+                BitLockerUnlockCard(
+                    drive: drive,
+                    key: $bitLockerRecoveryKey,
+                    error: mountController.credentialError,
+                    focus: $bitLockerFieldFocused,
+                    onCancel: {
+                        bitLockerRecoveryKey = ""
+                        bitLockerDrive = nil
+                        mountController.dismissCredentialRequest()
+                    },
+                    onUnlock: {
+                        let key = bitLockerRecoveryKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                        bitLockerRecoveryKey = ""
+                        bitLockerDrive = nil
+                        Task {
+                            driveScanner.stopPolling()
+                            await mountController.mount(drive, mountPoint: nil, readOnly: false, recoveryKey: key)
+                            driveScanner.startPolling()
                         }
-                        Spacer()
-                        Button("Unlock & Mount") {
-                            let key = bitLockerRecoveryKey.trimmingCharacters(in: .whitespacesAndNewlines)
-                            bitLockerRecoveryKey = ""
-                            bitLockerDrive = nil
-                            Task {
-                                driveScanner.stopPolling()
-                                await mountController.mount(drive, mountPoint: nil, readOnly: false, recoveryKey: key)
-                                driveScanner.startPolling()
-                            }
-                        }
-                        .disabled(bitLockerRecoveryKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                }
-                .padding(14)
-                .frame(width: 270)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color(nsColor: .windowBackgroundColor))
                 )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.14))
-                )
-                .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
+                .transition(.scale(scale: 0.94).combined(with: .opacity))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            // Same corners as the panel, so the dimming never pokes past its rounded edge.
+            .clipShape(RoundedRectangle(cornerRadius: PanelMetrics.cornerRadius, style: .continuous))
+            .transition(.opacity)
         }
     }
 
@@ -591,9 +651,10 @@ public struct PopoverContentView: View {
             Button {
                 quit()
             } label: {
-                Text("Quit").frame(height: 28)
+                Text(quitSequence.isQuitting ? "Quitting" : "Quit").frame(height: 28)
             }
             .buttonStyle(.glassFooter(colorScheme: colorScheme))
+            .disabled(quitSequence.isQuitting)
             .help(TooltipCopy.text(for: .quit))
         }
     }
@@ -612,7 +673,7 @@ public struct PopoverContentView: View {
     /// Best-effort throughout — every step is `try?` so a slow/failed unmount or a helper that's
     /// already gone never blocks quitting. The mount does NOT survive a GUI restart by design.
     private func quit() {
-        Task {
+        quitSequence.start {
             // One approval for every mounted drive; the helper reconciles sessions in the same call.
             await mountController.unmount()
             _ = try? await helperClient.exitHelper()
@@ -621,14 +682,30 @@ public struct PopoverContentView: View {
     }
 }
 
+/// Quit runs once: unmounting waits on a password sheet and the VM's shutdown, and a second
+/// click in that time would ask for the password again.
+@MainActor
+final class QuitSequence: ObservableObject {
+    @Published private(set) var isQuitting = false
+
+    func start(_ steps: @escaping @MainActor () async -> Void) {
+        guard !isQuitting else { return }
+        isQuitting = true
+        Task { await steps() }
+    }
+}
+
 enum FDAPromptCopy {
     static let helperServiceName = "com.khr898.ntfsmac.helper"
-    static let instructions = "macOS lists ntfsmac Helper under its technical service name, \(helperServiceName), and may show a generic executable icon because the helper is a standalone privileged tool. Enable that exact entry in Full Disk Access. If it is not listed, add it with the '+' button."
+    static let helperPath = "/Library/PrivilegedHelperTools/\(helperServiceName)"
+    static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
+    static let instructions = "In Full Disk Access, turn on \(helperServiceName) (it may have a plain icon). Not in the list? Click Show Helper in Finder and drag it in."
 }
 
 /// A modal prompt guiding the user to grant Full Disk Access to the privileged helper daemon.
 struct FDAPromptView: View {
     let onOpenSettings: () -> Void
+    var onRevealHelper: () -> Void = {}
     let onCancel: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
@@ -661,21 +738,125 @@ struct FDAPromptView: View {
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             
-            HStack(spacing: 8) {
-                Button("Cancel") {
-                    onCancel()
-                }
-                .buttonStyle(.glassNeutral(colorScheme: colorScheme))
-                
-                Spacer()
-                
-                Button("Open Settings") {
+            VStack(spacing: 6) {
+                Button {
                     onOpenSettings()
+                } label: {
+                    Text("Open Full Disk Access Settings").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glassPrimary())
+
+                HStack(spacing: 6) {
+                    Button {
+                        onRevealHelper()
+                    } label: {
+                        Text("Show Helper in Finder").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassNeutral(colorScheme: colorScheme))
+
+                    Button("Not Now") {
+                        onCancel()
+                    }
+                    .buttonStyle(.glassNeutral(colorScheme: colorScheme))
+                }
             }
         }
         .padding(20)
-        .frame(width: 340)
+        .frame(width: PanelMetrics.width)
+    }
+}
+
+/// Asks for a BitLocker password or recovery key, on top of the page. The key lives only in the
+/// caller's state, is cleared the moment Unlock or Cancel is pressed (or the panel closes), and
+/// travels to the helper over XPC, which hands it to the CLI on stdin, never in arguments.
+struct BitLockerUnlockCard: View {
+    /// Shortest page that still fits the card with its error line and a margin around it.
+    static let minimumPageHeight: CGFloat = 250
+
+    let drive: Drive
+    @Binding var key: String
+    let error: String?
+    var focus: FocusState<Bool>.Binding?
+    let onCancel: () -> Void
+    let onUnlock: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(
+        drive: Drive, key: Binding<String>, error: String?, focus: FocusState<Bool>.Binding? = nil,
+        onCancel: @escaping () -> Void, onUnlock: @escaping () -> Void
+    ) {
+        self.drive = drive
+        _key = key
+        self.error = error
+        self.focus = focus
+        self.onCancel = onCancel
+        self.onUnlock = onUnlock
+    }
+
+    private var canUnlock: Bool {
+        !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.accentColor.opacity(0.14)))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Unlock \(drive.label.isEmpty ? drive.identifier : drive.label)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text("BitLocker · /dev/\(drive.identifier)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                field
+                if let error {
+                    Label(error, systemImage: "exclamationmark.circle.fill")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.ntfsRed)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button("Cancel", action: onCancel)
+                    .buttonStyle(.glassNeutral(colorScheme: colorScheme))
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Unlock & Mount", action: onUnlock)
+                    .buttonStyle(.glassPrimary())
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canUnlock)
+            }
+        }
+        .padding(16)
+        .frame(width: PanelMetrics.width - 40)
+        .background(.regularMaterial, in: shape)
+        .overlay(shape.strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.12), lineWidth: 0.5))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.45 : 0.2), radius: 18, y: 8)
+        .animation(.easeOut(duration: 0.18), value: error)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Unlock BitLocker drive")
+    }
+
+    @ViewBuilder
+    private var field: some View {
+        let secure = SecureField("Password or recovery key", text: $key)
+            .textFieldStyle(.roundedBorder)
+            .onSubmit { if canUnlock { onUnlock() } }
+        if let focus {
+            secure.focused(focus).onAppear { focus.wrappedValue = true }
+        } else {
+            secure
+        }
     }
 }
