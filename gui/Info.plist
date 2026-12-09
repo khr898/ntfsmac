@@ -22,9 +22,9 @@
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleShortVersionString</key>
-	<string>4.0</string>
+	<string>5.0</string>
 	<key>CFBundleVersion</key>
-	<string>241026</string>
+	<string>261209</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<!-- No Dock icon, no main window — menu-bar agent shape (L7, GUI-PLAN "App shape"). -->
