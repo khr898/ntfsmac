@@ -29,11 +29,11 @@ EOF
 
 @test "fails when a required tool is missing from PATH" {
   local minimal_path
-  minimal_path=$(stub_path_with "git cargo rustc go umoci codesign curl shasum pkg-config brew")
-  rm -f "$STUB_DIR/umoci"
+  minimal_path=$(stub_path_with "git cargo rustc go codesign curl shasum pkg-config brew")
+  rm -f "$STUB_DIR/go"
   PATH="$minimal_path" run "$PREFLIGHT"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"umoci"*"FAIL"* ]] || false
+  [[ "$output" == *"go"*"FAIL"* ]] || false
   [[ "$output" == *"preflight: FAILED"* ]]
 }
 
@@ -47,4 +47,13 @@ EOF
   PATH="$STUB_DIR:$PATH" run "$PREFLIGHT"
   [ "$status" -eq 1 ]
   [[ "$output" == *"arm64"*"required"* ]]
+}
+
+@test "does not require the umoci CLI (init-rootfs uses umoci as a Go library)" {
+  ! grep -q 'check_tool "umoci"' "$PREFLIGHT" || false
+  ! grep -Eq 'required=\(.*umoci' "$REPO_ROOT/build.command" || false
+}
+
+@test "build.command accepts any go on PATH instead of requiring Homebrew's" {
+  grep -q 'command -v go' "$REPO_ROOT/build.command"
 }

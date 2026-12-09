@@ -274,9 +274,14 @@ ensure_homebrew() {
 ensure_brew_packages() {
   local package missing_packages
   local missing=()
-  local required=(llvm lld umoci xz util-linux gettext pkg-config go)
+  # umoci is not listed: init-rootfs links it as a Go library, the CLI is never run.
+  local required=(llvm lld xz util-linux gettext pkg-config go)
 
   for package in "${required[@]}"; do
+    # Any Go on PATH works (go.dev's installer included); only fall back to Homebrew's.
+    if [[ "$package" == go ]] && command -v go >/dev/null 2>&1; then
+      continue
+    fi
     if ! brew list --versions "$package" >/dev/null 2>&1; then
       missing+=("$package")
     fi

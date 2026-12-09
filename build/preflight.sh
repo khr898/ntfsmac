@@ -35,7 +35,6 @@ check_tool "git" git
 check_tool "cargo" cargo
 check_tool "rustc" rustc
 check_tool "go" go version
-check_tool "umoci" umoci
 check_tool "lld" ld.lld
 check_tool "codesign" codesign -v
 check_tool "curl" curl
