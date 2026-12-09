@@ -281,7 +281,9 @@ private let sampleExtOutput = """
         ofItemAtPath: slowList.path
     )
 
-    let scanner = DriveScanner(anylinuxfsPath: slowList.path, scanTimeout: 2)
+    // Generous limits: under a full parallel-free suite, spawning the child can take seconds.
+    // A blocked main actor still fails, just after the longer timeout.
+    let scanner = DriveScanner(anylinuxfsPath: slowList.path, scanTimeout: 15)
     let scanTask = Task { await scanner.refresh() }
 
     // Wait outside the main actor until the child is running. The child cannot exit until this
@@ -289,7 +291,7 @@ private let sampleExtOutput = """
     // scan would therefore hit DriveScanner's real timeout and fail the assertion below, without
     // relying on a wall-clock scheduling threshold that becomes flaky on a busy CI runner.
     let startedWhileMainActorWasAvailable = await Task.detached {
-        for _ in 0..<200 {
+        for _ in 0..<1000 {
             if FileManager.default.fileExists(atPath: probeStarted.path) {
                 return true
             }
