@@ -33,10 +33,23 @@ struct VisualEffectView: NSViewRepresentable {
 /// box-shadows plus an inset rim-light per mode (`ui/prototype.html:107,288`) — SwiftUI's
 /// `.shadow()` only supports one outer shadow, so this collapses to a single approximation
 /// (dark: outer 0-22-56 layer only; light: outer 0-18-50 layer only), not full parity.
+///
+/// macOS 26+: real Liquid Glass. The system glass replaces the NSVisualEffectView, white wash,
+/// border and shadow, and `ConcentricRectangle` follows the menu-bar window's own corner radius,
+/// so the popover reads as a native Tahoe panel instead of a flat card inside one. Below 26 the
+/// approximation is unchanged, which keeps the macOS 13.0 floor.
 struct PopoverGlassBackground: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.glassEffect(.regular, in: ConcentricRectangle())
+        } else {
+            approximation(content)
+        }
+    }
+
+    private func approximation(_ content: Content) -> some View {
         content
             .background(
                 ZStack {
@@ -85,16 +98,22 @@ struct WindowGlassBackground: ViewModifier {
 struct GlassCard: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
+    /// Tahoe's rounder geometry on 26+; cards stay plain fills there (no glass stacked on glass).
+    private var radius: CGFloat {
+        if #available(macOS 26, *) { return 14 }
+        return 10
+    }
+
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, 14)
             .padding(.vertical, 11)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.04))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07))
             )
     }
