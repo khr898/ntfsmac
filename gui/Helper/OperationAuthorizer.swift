@@ -49,6 +49,10 @@ public protocol AuthorizationBackend: Sendable {
 }
 
 public struct SystemAuthorizationBackend: AuthorizationBackend {
+    /// Shows the sheet and acquires the right. Never `.preAuthorize`: for these rights macOS then
+    /// returns success with no sheet and no right (kAuthorizationFlagCanNotPreAuthorize).
+    public static let copyRightsFlags: AuthorizationFlags = [.interactionAllowed, .extendRights]
+
     public init() {}
 
     public func rightExists(_ rightName: String) -> Bool {
@@ -70,7 +74,7 @@ public struct SystemAuthorizationBackend: AuthorizationBackend {
         var items = names.map { AuthorizationItem(name: $0, valueLength: 0, value: nil, flags: 0) }
         let status = items.withUnsafeMutableBufferPointer { buffer -> OSStatus in
             var rights = AuthorizationRights(count: UInt32(buffer.count), items: buffer.baseAddress)
-            return AuthorizationCopyRights(ref, &rights, nil, [.interactionAllowed, .extendRights, .preAuthorize], nil)
+            return AuthorizationCopyRights(ref, &rights, nil, Self.copyRightsFlags, nil)
         }
         guard status == errAuthorizationSuccess else {
             destroy()

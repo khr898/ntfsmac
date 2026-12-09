@@ -1156,6 +1156,23 @@ private func callEveryMutatingMethod(_ service: HelperService, auth: Data) -> [S
     }
 }
 
+// Regression (live, macOS 27): with timeout=0 a granted credential is valid for one evaluation
+// only, so the helper's own no-UI re-check of the grant it was handed always failed with -60007
+// and every privileged action was "rejected: not authorized". Apple's authenticate-admin-nonshared
+// shape keeps it per request: not shared beyond the one authorization, and short-lived.
+@Test func rightLetsTheHelperVerifyTheGrantItWasHanded() {
+    let rule = PrivilegedOperation.ruleDefinition
+    let timeout = rule["timeout"] as? Int ?? 0
+    #expect((1...30).contains(timeout), "timeout \(timeout) makes the credential single-use or long-lived")
+    #expect(rule["shared"] as? Bool == false)
+}
+
+@Test func aRightLeftFromTheSingleUseRuleIsRewritten() {
+    var old = PrivilegedOperation.ruleDefinition
+    old["timeout"] = 0
+    #expect(OperationRights.matchesRule(old) == false)
+}
+
 @Test func systemVerifierRejectsMalformedExternalForms() {
     let verifier = SystemAuthorizationVerifier()
     #expect(verifier.verify(.mount, externalForm: Data()) == false)

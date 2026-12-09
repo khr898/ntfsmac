@@ -116,3 +116,13 @@ private struct SpyAuthorizer: OperationAuthorizing {
     _ = try? await client.unmountAll(targets: ["disk2s1", "/etc"])
     #expect(backend.requested.isEmpty)
 }
+
+// Regression (live, macOS 27): `.preAuthorize` made AuthorizationCopyRights return success at once
+// with kAuthorizationFlagCanNotPreAuthorize and no sheet, so the user was never asked and the
+// helper rejected the empty grant. The request must prompt and actually acquire the right.
+@Test func theSystemRequestPromptsAndAcquiresInsteadOfPreAuthorizing() {
+    let flags = SystemAuthorizationBackend.copyRightsFlags
+    #expect(flags.contains(.interactionAllowed))
+    #expect(flags.contains(.extendRights))
+    #expect(!flags.contains(.preAuthorize))
+}

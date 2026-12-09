@@ -6,7 +6,8 @@ import CryptoKit
 // kept). How it works, briefly:
 //   1. The root helper defines one Authorization Services *right* per privileged operation
 //      (`com.khr898.ntfsmac.mount`, …) whose rule demands an admin's password every time
-//      (`shared=false`, `timeout=0`) and is never satisfied just by being root (`allow-root=false`).
+//      (`shared=false`: never reused by another request; `timeout=30` only so the helper can check
+//      the grant it was handed) and is never satisfied just by being root (`allow-root=false`).
 //   2. Before a privileged call the GUI asks macOS for that right. macOS shows its own password /
 //      Touch ID sheet, then the GUI sends the 32-byte "external form" of the granted authorization
 //      with the XPC call and destroys the authorization as soon as the reply arrives.
@@ -33,15 +34,20 @@ public enum PrivilegedOperation: String, CaseIterable, Sendable {
         }
     }
 
-    /// Authorization rule for every ntfsmac right: an admin must authenticate, the credential is
-    /// not shared with other processes or reused later (`shared=false`, `timeout=0`), and a root
-    /// caller gets no shortcut.
+    /// Authorization rule for every ntfsmac right: an admin must authenticate, the credential stays
+    /// inside the one authorization the GUI made for this action (`shared=false`, so another request
+    /// always asks again), and a root caller gets no shortcut. `timeout` is Apple's
+    /// authenticate-admin-nonshared value: long enough for the helper's no-UI check of the grant it
+    /// was handed (`timeout=0` made the credential single-use, so that check always failed); the GUI
+    /// destroys the authorization after its call and the helper accepts each grant once.
+    public static let credentialTimeout = 30
+
     public static var ruleDefinition: [String: Any] { [
         "class": "user",
         "group": "admin",
         "authenticate-user": true,
         "shared": false,
-        "timeout": 0,
+        "timeout": credentialTimeout,
         "allow-root": false,
         "version": 1,
         "comment": "ntfsmac: one administrator approval per privileged action (D2).",
@@ -70,7 +76,7 @@ public enum OperationRights {
             && (dict["group"] as? String) == "admin"
             && (dict["authenticate-user"] as? Bool) == true
             && (dict["shared"] as? Bool) == false
-            && (dict["timeout"] as? Int) == 0
+            && (dict["timeout"] as? Int) == PrivilegedOperation.credentialTimeout
             && (dict["allow-root"] as? Bool) == false
     }
 

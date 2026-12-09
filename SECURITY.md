@@ -40,8 +40,8 @@ time isn't SLA-backed, but security reports get priority over feature work.
 - **Per-action authorization:** the helper's caller check (code-signing identifier) can't be
   trusted with ad-hoc signing — any local program can sign itself with that identifier. So every
   mutating helper call also carries an Authorization Services authorization for that operation's
-  own right (`com.khr898.ntfsmac.<op>`: admin must authenticate, `shared=false`, `timeout=0`,
-  `allow-root=false`). The helper verifies it without UI, accepts each authorization at most once
+  own right (`com.khr898.ntfsmac.<op>`: admin must authenticate, `shared=false` so no other request
+  can reuse the approval, a 30-second `timeout` so the helper can check it, `allow-root=false`). The helper verifies it without UI, accepts each authorization at most once
   per operation, and refuses all mutating calls if a right is missing or was pre-created with a
   weaker rule. The GUI destroys each authorization after its call. Read-only calls need none:
 
