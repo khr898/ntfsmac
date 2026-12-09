@@ -39,11 +39,11 @@ teardown() { rm -rf "$WORK"; }
 
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
-@test "update-tap: rewrites the formula url/version/sha256 and the cask version/sha256" {
+@test "update-tap: rewrites the formula url/sha256 (version comes from the url) and the cask version/sha256" {
   run "$SCRIPT" --tap "$TAP" --version 4.1.250101 --cli "$CLI" --dmg "$DMG"
   [ "$status" -eq 0 ]
   grep -qF 'url "https://github.com/khr898/ntfsmac/releases/download/v4.1.250101/ntfsmac-cli-v4.1.250101.tar.gz"' "$TAP/Formula/ntfsmac.rb"
-  grep -qF '  version "4.1.250101"' "$TAP/Formula/ntfsmac.rb"
+  ! grep -qE '^  version ' "$TAP/Formula/ntfsmac.rb" || false
   grep -qF "  sha256 \"$(sha "$CLI")\"" "$TAP/Formula/ntfsmac.rb"
   grep -qF 'url "https://github.com/khr898/ntfsmac.git", branch: "main"' "$TAP/Formula/ntfsmac.rb"
   grep -qF '  version "4.1.250101"' "$TAP/Casks/ntfsmac.rb"

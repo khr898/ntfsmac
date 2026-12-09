@@ -4,9 +4,10 @@
 #   build/update-tap.sh --tap <tap checkout> --version <X.Y.BUILD> \
 #     --cli <ntfsmac-cli-vVERSION.tar.gz> --dmg <ntfsmac-gui-vVERSION.dmg>
 #
-# Rewrites Formula/ntfsmac.rb (url, version, sha256) and Casks/ntfsmac.rb (version, sha256) from
-# the exact files attached to the GitHub release. Checks the CLI tarball ships the bundled guest
-# and not the GPL source bundle. Edits the tap checkout only: review, commit and push it yourself.
+# Rewrites Formula/ntfsmac.rb (url, sha256; its version comes from the url) and Casks/ntfsmac.rb
+# (version, sha256) from the exact files attached to the GitHub release. Checks the CLI tarball
+# ships the bundled guest and not the GPL source bundle. Edits the tap checkout only: review,
+# commit and push it yourself.
 set -euo pipefail
 
 usage() {
@@ -67,7 +68,8 @@ main() {
   cp "$cask" "$scratch/cask.rb"
   replace_once "$scratch/formula.rb" '  url "https:\/\/github\.com\/khr898\/ntfsmac\/releases\/download\/[^"]*"' \
     "  url \"https://github.com/khr898/ntfsmac/releases/download/v$version/ntfsmac-cli-v$version.tar.gz\""
-  replace_once "$scratch/formula.rb" '  version "[^"]*"' "  version \"$version\""
+  # The url carries the full version, so brew audit --strict calls an explicit one redundant.
+  perl -ni -e 'print unless /^  version "[^"]*"$/' "$scratch/formula.rb"
   replace_once "$scratch/formula.rb" '  sha256 "[0-9a-f]{64}"' "  sha256 \"$cli_sha\""
   replace_once "$scratch/cask.rb" '  version "[^"]*"' "  version \"$version\""
   replace_once "$scratch/cask.rb" '  sha256 "[0-9a-f]{64}"' "  sha256 \"$dmg_sha\""
