@@ -145,7 +145,7 @@ main() {
     exit 1
   fi
   # T16c: every app bundle ships the guest the first mount unpacks offline; never a network fallback.
-  local guest_archive="${NTFSMAC_GUEST_ARCHIVE:-$REPO_ROOT/vendor/guest/guest.tar.zst}"
+  local guest_archive="${NTFSMAC_GUEST_ARCHIVE:-$REPO_ROOT/vendor/guest/guest.tar.xz}"
   local guest_lock="${NTFSMAC_GUEST_LOCK:-$REPO_ROOT/build/guest.lock}"
   if ! "$REPO_ROOT/build/lib/guest-artifact.sh" "$guest_archive" "$guest_lock"; then
     echo "package-app: HARD-STOP — bundled guest check failed" >&2
@@ -153,7 +153,7 @@ main() {
     exit 1
   fi
   mkdir -p "$cli_stage/vendor/guest"
-  if ! cp "$guest_archive" "$cli_stage/vendor/guest/guest.tar.zst" ||
+  if ! cp "$guest_archive" "$cli_stage/vendor/guest/guest.tar.xz" ||
     ! cp "$guest_lock" "$cli_stage/build/guest.lock"; then
     echo "package-app: HARD-STOP — failed to stage the bundled guest" >&2
     rm -rf "$cli_stage"

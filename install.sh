@@ -136,13 +136,13 @@ install_binaries() {
   fi
 }
 
-# install_guest — the guest every release ships (T16c): vendor/guest/guest.tar.zst plus its
+# install_guest — the guest every release ships (T16c): vendor/guest/guest.tar.xz plus its
 # build/guest.lock (sha256 + runtime version), installed to libexec/ntfsmac/guest/ where
 # runtime-alpine.sh unpacks it offline on the first mount. Prints "bundled" or "none". A source
 # checkout without a built guest installs none (anylinuxfs's network first boot stays available);
 # half a guest, or an archive that doesn't match its lock, is a HARD-STOP.
 install_guest() {
-  local archive="$REPO_ROOT/vendor/guest/guest.tar.zst" lock="$REPO_ROOT/build/guest.lock" dest want sum
+  local archive="$REPO_ROOT/vendor/guest/guest.tar.xz" lock="$REPO_ROOT/build/guest.lock" dest want sum
   dest="$PREFIX/libexec/ntfsmac/guest"
   # A git checkout has the committed build/guest.lock but no archive (it's git-ignored) until
   # build/build-guest.sh runs. Release trees have no .git, so the half-guest HARD-STOP below holds.
@@ -151,6 +151,9 @@ install_guest() {
       echo "install.sh: no built guest in this checkout (run build/build-guest.sh to bundle one); the first mount downloads it" >&2
     fi
     rm -rf "$dest"
+    # The one install that may set the guest up online (runtime-alpine.sh); release installs
+    # never get this marker, so a damaged one refuses to download instead.
+    mkdir -p "$dest" && printf 'developer install without a built guest\n' > "$dest/online-setup-allowed" || return 1
     echo none
     return 0
   fi
@@ -166,7 +169,7 @@ install_guest() {
   fi
   rm -rf "$dest"
   mkdir -p "$dest" || return 1
-  install -m 644 "$archive" "$dest/guest.tar.zst" || return 1
+  install -m 644 "$archive" "$dest/guest.tar.xz" || return 1
   install -m 644 "$lock" "$dest/guest.lock" || return 1
   echo bundled
 }

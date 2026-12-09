@@ -236,7 +236,7 @@ STUB
   # here, the real tree bundles one, so use a guest-less copy.
   [ -x "$REPO_ROOT/vendor/bin/anylinuxfs" ] || skip "vendor/bin not built"
   make_tree_with_guest
-  rm "$TREE/vendor/guest/guest.tar.zst"
+  rm "$TREE/vendor/guest/guest.tar.xz"
   mkdir "$TREE/.git"
   local fake_home="$PREFIX_DIR/fakeuser_home"
   mkdir -p "$fake_home"
@@ -295,9 +295,9 @@ make_tree_with_guest() {
   cp -R "$REPO_ROOT/vendor/bin" "$REPO_ROOT/vendor/kernel" "$TREE/vendor/"
   cp "$REPO_ROOT/build/sources.lock" "$TREE/build/"
   cp "$REPO_ROOT/build/lib/lock.sh" "$TREE/build/lib/"
-  printf 'guest' > "$TREE/vendor/guest/guest.tar.zst"
-  printf 'GUEST_ARCHIVE=guest.tar.zst\nGUEST_ARCHIVE_SHA256=%s\nGUEST_RUNTIME_VERSION=x\n' \
-    "$(shasum -a 256 "$TREE/vendor/guest/guest.tar.zst" | cut -d' ' -f1)" > "$TREE/build/guest.lock"
+  printf 'guest' > "$TREE/vendor/guest/guest.tar.xz"
+  printf 'GUEST_ARCHIVE=guest.tar.xz\nGUEST_ARCHIVE_SHA256=%s\nGUEST_RUNTIME_VERSION=x\n' \
+    "$(shasum -a 256 "$TREE/vendor/guest/guest.tar.xz" | cut -d' ' -f1)" > "$TREE/build/guest.lock"
   printf 'source' > "$TREE/vendor/guest/ntfsmac-guest-source.tar"
 }
 
@@ -307,7 +307,7 @@ make_tree_with_guest() {
   unset NTFSMAC_SKIP_RUNTIME_INIT
   run "$TREE/install.sh"
   [ "$status" -eq 0 ]
-  [ -f "$NTFSMAC_PREFIX/libexec/ntfsmac/guest/guest.tar.zst" ]
+  [ -f "$NTFSMAC_PREFIX/libexec/ntfsmac/guest/guest.tar.xz" ]
   [ -f "$NTFSMAC_PREFIX/libexec/ntfsmac/guest/guest.lock" ]
   [ ! -e "$NTFSMAC_PREFIX/libexec/ntfsmac/guest/ntfsmac-guest-source.tar" ]
   [[ "$output" != *"installing Alpine runtime"* ]] || false
@@ -326,18 +326,28 @@ make_tree_with_guest() {
 @test "guest: a git checkout with the committed lock but no built archive installs without a guest" {
   [ -x "$REPO_ROOT/vendor/bin/anylinuxfs" ] || skip "vendor/bin not built"
   make_tree_with_guest
-  rm "$TREE/vendor/guest/guest.tar.zst"
+  rm "$TREE/vendor/guest/guest.tar.xz"
   mkdir "$TREE/.git"
   run "$TREE/install.sh"
   [ "$status" -eq 0 ]
-  [ ! -e "$NTFSMAC_PREFIX/libexec/ntfsmac/guest" ]
+  [ ! -e "$NTFSMAC_PREFIX/libexec/ntfsmac/guest/guest.tar.xz" ]
   [[ "$output" == *"build/build-guest.sh"* ]] || false
+  # Only this developer install may set the guest up online; it says so explicitly.
+  [ -f "$NTFSMAC_PREFIX/libexec/ntfsmac/guest/online-setup-allowed" ]
+}
+
+@test "guest: a release install never carries the online-setup marker" {
+  [ -x "$REPO_ROOT/vendor/bin/anylinuxfs" ] || skip "vendor/bin not built"
+  make_tree_with_guest
+  run "$TREE/install.sh"
+  [ "$status" -eq 0 ]
+  [ ! -e "$NTFSMAC_PREFIX/libexec/ntfsmac/guest/online-setup-allowed" ]
 }
 
 @test "guest: a release tree with the lock but no archive is still a HARD-STOP" {
   [ -x "$REPO_ROOT/vendor/bin/anylinuxfs" ] || skip "vendor/bin not built"
   make_tree_with_guest
-  rm "$TREE/vendor/guest/guest.tar.zst"
+  rm "$TREE/vendor/guest/guest.tar.xz"
   run "$TREE/install.sh"
   [ "$status" -ne 0 ]
   [[ "$output" == *"HARD-STOP"* ]] || false
@@ -346,7 +356,7 @@ make_tree_with_guest() {
 @test "guest: an archive that doesn't match its lock is a HARD-STOP" {
   [ -x "$REPO_ROOT/vendor/bin/anylinuxfs" ] || skip "vendor/bin not built"
   make_tree_with_guest
-  printf 'tampered' > "$TREE/vendor/guest/guest.tar.zst"
+  printf 'tampered' > "$TREE/vendor/guest/guest.tar.xz"
   run "$TREE/install.sh"
   [ "$status" -ne 0 ]
   [[ "$output" == *"sha256"* ]] || false

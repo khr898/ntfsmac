@@ -23,7 +23,7 @@ all of these live in [`build/sources.lock`](build/sources.lock).
 
 ## Bundled guest (Alpine packages)
 
-Release packages ship a prebuilt guest root filesystem (`libexec/ntfsmac/guest/guest.tar.zst`,
+Release packages ship a prebuilt guest root filesystem (`libexec/ntfsmac/guest/guest.tar.xz`,
 pinned by `build/guest.lock`) so the first mount needs no network. It is built by
 `build/build-guest.sh` from the pinned Alpine base and the trimmed package set above; the exact
 package versions are listed in `build/guest-manifest.txt`. Several of those packages (among them

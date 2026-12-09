@@ -1,6 +1,6 @@
 #!/bin/bash
 # guest_artifact_check <archive> <lock> — release packaging gate for the bundled guest (T16c).
-# Every release package (CLI tarball, app bundle) must ship vendor/guest/guest.tar.zst with the
+# Every release package (CLI tarball, app bundle) must ship vendor/guest/guest.tar.xz with the
 # build/guest.lock that build/build-guest.sh wrote for it: sha256 must match and the guest must be
 # built for this checkout's runtime version (runtime_alpine_load must have run). Returns 1 with a
 # HARD-STOP message otherwise, so no release ever falls back to a first-run network download.
@@ -14,7 +14,7 @@ guest_artifact_check() {
   version="$(awk -F= '$1 == "GUEST_RUNTIME_VERSION" { sub(/^[^=]*=/, ""); print; exit }' "$lock")"
   sum="$(shasum -a 256 "$archive" | cut -d' ' -f1)"
   if [[ ! "$want" =~ ^[0-9a-f]{64}$ || "$sum" != "$want" ]]; then
-    echo "guest: HARD-STOP — vendor/guest/guest.tar.zst does not match build/guest.lock" >&2
+    echo "guest: HARD-STOP — vendor/guest/guest.tar.xz does not match build/guest.lock" >&2
     return 1
   fi
   if [[ -z "${ALPINE_RUNTIME_VERSION:-}" || "$version" != "$ALPINE_RUNTIME_VERSION" ]]; then
@@ -32,5 +32,5 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   # shellcheck source=cli/lib/runtime-alpine.sh
   source "$_guest_repo/cli/lib/runtime-alpine.sh"
   runtime_alpine_load
-  guest_artifact_check "${1:-$_guest_repo/vendor/guest/guest.tar.zst}" "${2:-$_guest_repo/build/guest.lock}"
+  guest_artifact_check "${1:-$_guest_repo/vendor/guest/guest.tar.xz}" "${2:-$_guest_repo/build/guest.lock}"
 fi

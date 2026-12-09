@@ -15,6 +15,11 @@ setup() {
   export NTFSMAC_UPSTREAM_ANYLINUXFS_CELLARS="$TEST_HOME/no-such-cellar"
   PROFILE="$TEST_HOME/Library/Application Support/ntfsmac-cli"
   LEGACY="$TEST_HOME/.anylinuxfs"
+  # Unless a test ships a guest (make_guest_archive), run as a developer install with no built
+  # guest, the only kind allowed anylinuxfs's online first boot.
+  mkdir -p "$TEST_HOME/dev-guest"
+  : > "$TEST_HOME/dev-guest/online-setup-allowed"
+  export NTFSMAC_GUEST_ARCHIVE_DIR="$TEST_HOME/dev-guest"
 }
 
 teardown() {
@@ -354,9 +359,9 @@ make_guest_archive() {
   : > "$src/rootfs/usr/local/bin/entrypoint.sh"; : > "$src/rootfs/vmproxy"
   printf 'rpc_pipefs\nnfsd\n' > "$src/rootfs/etc/fstab"
   xattr -w user.containers.override_stat "0:0:0100755" "$src/rootfs/bin/bash"
-  /usr/bin/tar -c --xattrs --zstd -f "$dir/guest.tar.zst" -C "$src" ./rootfs.ver ./rootfs
-  printf 'GUEST_ARCHIVE=guest.tar.zst\nGUEST_ARCHIVE_SHA256=%s\nGUEST_RUNTIME_VERSION=%s\n' \
-    "$(shasum -a 256 "$dir/guest.tar.zst" | cut -d' ' -f1)" "$ALPINE_RUNTIME_VERSION" > "$dir/guest.lock"
+  /usr/bin/tar -c --xattrs --xz -f "$dir/guest.tar.xz" -C "$src" ./rootfs.ver ./rootfs
+  printf 'GUEST_ARCHIVE=guest.tar.xz\nGUEST_ARCHIVE_SHA256=%s\nGUEST_RUNTIME_VERSION=%s\n' \
+    "$(shasum -a 256 "$dir/guest.tar.xz" | cut -d' ' -f1)" "$ALPINE_RUNTIME_VERSION" > "$dir/guest.lock"
   export NTFSMAC_GUEST_ARCHIVE_DIR="$dir"
 }
 
@@ -375,9 +380,19 @@ make_guest_archive() {
   [ -z "$(find "$PROFILE" -maxdepth 1 -name '.unpack-*')" ]
 }
 
+# Regression: the guest shipped as .tar.zst, and macOS's tar runs an external `zstd` for that.
+# The helper runs as root with only the system PATH (no Homebrew), so the unpack failed and no
+# drive could be listed or mounted. The guest is .tar.xz, which macOS's tar reads by itself.
+@test "the shipped guest unpacks with only the system's own tools on PATH" {
+  make_guest_archive
+  PATH="/usr/bin:/bin:/usr/sbin:/sbin" run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -eq 0 ]
+  [ "$(runtime_alpine_cache_state "$TEST_HOME")" = "initialized" ]
+}
+
 @test "a shipped guest whose sha256 doesn't match fails closed and leaves nothing behind" {
   make_guest_archive
-  printf 'x' >> "$NTFSMAC_GUEST_ARCHIVE_DIR/guest.tar.zst"
+  printf 'x' >> "$NTFSMAC_GUEST_ARCHIVE_DIR/guest.tar.xz"
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -ne 0 ]
   [[ "$output" == *"does not match"* ]] || false
@@ -403,7 +418,7 @@ make_guest_archive() {
 
 @test "a guest lock without its archive fails closed instead of downloading" {
   make_guest_archive
-  rm "$NTFSMAC_GUEST_ARCHIVE_DIR/guest.tar.zst"
+  rm "$NTFSMAC_GUEST_ARCHIVE_DIR/guest.tar.xz"
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -ne 0 ]
 }
@@ -422,11 +437,24 @@ make_guest_archive() {
   ! compgen -G "${base}.preserved-*" >/dev/null
 }
 
-@test "with no guest shipped (a source checkout) the network first boot stays available" {
-  export NTFSMAC_GUEST_ARCHIVE_DIR="$TEST_HOME/none"
+@test "a developer install with no built guest may still use the network first boot" {
+  mkdir -p "$TEST_HOME/dev-guest"
+  : > "$TEST_HOME/dev-guest/online-setup-allowed"
+  export NTFSMAC_GUEST_ARCHIVE_DIR="$TEST_HOME/dev-guest"
   run runtime_alpine_prepare_cache "$TEST_HOME"
   [ "$status" -eq 0 ]
   [[ "$output" == *"first run"* ]] || false
+}
+
+# A release install always ships the guest. If it is missing, ntfsmac never sets a guest up
+# online (anylinuxfs's own first boot would download one): it stops and says to reinstall.
+@test "a release install whose bundled guest is missing refuses to go online" {
+  export NTFSMAC_GUEST_ARCHIVE_DIR="$TEST_HOME/none"
+  run runtime_alpine_prepare_cache "$TEST_HOME"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"reinstall ntfsmac"* ]] || false
+  [[ "$output" != *"downloading"* ]] || false
+  [ "$(runtime_alpine_cache_state "$TEST_HOME")" = "not_initialized" ]
 }
 
 @test "the archive location override is ignored as root" {

@@ -15,6 +15,10 @@ STUB
   export PATH="$STUB_DIR:$PATH"
   export NTFSMAC_SKIP_ROOT_CHECK=1
   export NTFSMAC_SKIP_MOUNT_VERIFY=1
+  # No bundled guest here: run as a developer install, the only kind allowed online first boot.
+  mkdir -p "$STUB_DIR/dev-guest"
+  : > "$STUB_DIR/dev-guest/online-setup-allowed"
+  export NTFSMAC_GUEST_ARCHIVE_DIR="$STUB_DIR/dev-guest"
 }
 
 teardown() {

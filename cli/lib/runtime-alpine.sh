@@ -374,7 +374,7 @@ runtime_alpine_cleanup_superseded() {
   return 0
 }
 
-# The guest archive this install ships (T16c): <install tree>/guest/{guest.tar.zst,guest.lock},
+# The guest archive this install ships (T16c): <install tree>/guest/{guest.tar.xz,guest.lock},
 # next to lib/. NTFSMAC_GUEST_ARCHIVE_DIR overrides it for tests, never as root.
 runtime_alpine_guest_dir() {
   local euid="${NTFSMAC_TEST_EUID:-${EUID:-$(id -u)}}"
@@ -389,18 +389,26 @@ _runtime_alpine_guest_lock_get() {
   awk -F= -v key="$2" '$1 == key { sub(/^[^=]*=/, ""); print; exit }' "$1"
 }
 
-# runtime_alpine_unpack_guest <home> — 0 = the shipped guest is now the current cache; 2 = this
-# install ships no guest (a source checkout: anylinuxfs's network first boot still works);
+# runtime_alpine_unpack_guest <home> — 0 = the shipped guest is now the current cache; 2 = a
+# developer install with no built guest (marked online-setup-allowed: anylinuxfs's network first
+# boot still works); a release install missing its guest is 1, never a download;
 # 1 = a shipped guest failed a check (fails closed: never a silent network fallback). Unpacks as
 # the user into a temp dir in the profile folder, checks it like anylinuxfs would, then renames
 # it into place (same volume, atomic). Nothing is left behind on failure.
 runtime_alpine_unpack_guest() {
   local home="$1" dir archive lock want_sum want_version sum profile base tmp
   dir="$(runtime_alpine_guest_dir)"
-  archive="$dir/guest.tar.zst"
+  archive="$dir/guest.tar.xz"
   lock="$dir/guest.lock"
   if [[ ! -e "$archive" && ! -e "$lock" ]]; then
-    return 2
+    # Only a developer install (a checkout with no built guest; install.sh writes the marker)
+    # may let anylinuxfs set the guest up online. A release install always ships the guest, so
+    # one that is missing is damaged: never download a replacement.
+    if [[ -f "$dir/online-setup-allowed" && ! -L "$dir/online-setup-allowed" ]]; then
+      return 2
+    fi
+    echo "mount: FATAL — the bundled guest is missing and ntfsmac never downloads one (reinstall ntfsmac)" >&2
+    return 1
   fi
   if [[ ! -f "$archive" || -L "$archive" || ! -f "$lock" || -L "$lock" ]]; then
     echo "mount: FATAL — the bundled guest is incomplete (reinstall ntfsmac)" >&2

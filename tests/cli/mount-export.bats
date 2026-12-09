@@ -26,6 +26,10 @@ STUB
   export NTFSMAC_SECURITY_STATE_DIR="$STUB_DIR/security-state"
   export HOME="$STUB_DIR/home"
   mkdir -p "$HOME/.anylinuxfs/alpine"
+  # No bundled guest here: run as a developer install, the only kind allowed online first boot.
+  mkdir -p "$STUB_DIR/dev-guest"
+  : > "$STUB_DIR/dev-guest/online-setup-allowed"
+  export NTFSMAC_GUEST_ARCHIVE_DIR="$STUB_DIR/dev-guest"
   export NTFSMAC_UPSTREAM_ANYLINUXFS_CELLARS="$STUB_DIR/no-such-cellar"
   export NTFSMAC_SKIP_MOUNT_VERIFY=1
 }

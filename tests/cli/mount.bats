@@ -36,6 +36,10 @@ STUB
   export NTFSMAC_SECURITY_STATE_DIR="$STUB_DIR/security-state"
   export HOME="$STUB_DIR/home"
   mkdir -p "$HOME/.anylinuxfs/alpine"
+  # No bundled guest here: run as a developer install, the only kind allowed online first boot.
+  mkdir -p "$STUB_DIR/dev-guest"
+  : > "$STUB_DIR/dev-guest/online-setup-allowed"
+  export NTFSMAC_GUEST_ARCHIVE_DIR="$STUB_DIR/dev-guest"
   export NTFSMAC_UPSTREAM_ANYLINUXFS_CELLARS="$STUB_DIR/no-such-cellar"
   # Every other test in this file stubs anylinuxfs's exit code directly and isn't testing the
   # independent post-mount NFS-presence check — this repo's real `mount` table is out of scope
@@ -220,9 +224,26 @@ master, slave = pty.openpty()
 proc = subprocess.Popen(['$SCRIPT', 'disk4s1'], stdin=slave, stdout=slave, stderr=slave)
 os.close(slave)
 buf = b''
+import select
 while b'Enter BitLocker' not in buf:
-    buf += os.read(master, 1024)
+    # Fail, never hang, if the prompt doesn't come (the script exited or is stuck).
+    if not select.select([master], [], [], 30)[0]:
+        raise SystemExit('no BitLocker prompt within 30s: ' + buf.decode(errors='replace'))
+    try:
+        chunk = os.read(master, 1024)
+    except OSError:
+        chunk = b''
+    if not chunk:
+        raise SystemExit('script exited before the BitLocker prompt: ' + buf.decode(errors='replace'))
+    buf += chunk
 os.write(master, b'test-interactive-key\n')
+# Keep reading until the script exits: a pty nobody reads fills up and blocks the writer.
+while True:
+    try:
+        if not os.read(master, 1024):
+            break
+    except OSError:
+        break
 proc.wait(timeout=30)
 os.close(master)
 "

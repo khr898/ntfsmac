@@ -12,6 +12,7 @@ setup() {
   cp "$REPO_ROOT/vendor/src/anylinuxfs/anylinuxfs/src/settings.rs" "$FIXTURE/anylinuxfs/src/settings.rs"
   cp "$REPO_ROOT/vendor/src/anylinuxfs/anylinuxfs/src/vm_image.rs" "$FIXTURE/anylinuxfs/src/vm_image.rs"
   cp "$REPO_ROOT/vendor/src/anylinuxfs/anylinuxfs/src/main.rs" "$FIXTURE/anylinuxfs/src/main.rs"
+  cp "$REPO_ROOT/vendor/src/anylinuxfs/anylinuxfs/src/cmd_mount.rs" "$FIXTURE/anylinuxfs/src/cmd_mount.rs"
   cp "$REPO_ROOT/vendor/src/anylinuxfs/anylinuxfs/Cargo.toml" "$FIXTURE/anylinuxfs/Cargo.toml"
   cp "$REPO_ROOT/vendor/src/anylinuxfs/vmproxy/Cargo.toml" "$FIXTURE/vmproxy/Cargo.toml"
   cp "$REPO_ROOT/vendor/src/anylinuxfs/init-rootfs/main.go" "$FIXTURE/init-rootfs/main.go"
@@ -34,6 +35,8 @@ setup() {
 
   printf 'ANYLINUXFS_VERSION=0.18.0\nANYLINUXFS_COMMIT=%s\nALPINE_TAG=3.23.5\nALPINE_DIGEST=sha256:d858bb5442632a31bd4bca6c5e601dbe6b536fd7942092ea6a08a0a95805693c\n' \
     "$PINNED_COMMIT" > "$LOCK_FIXTURE"
+  # The init-rootfs patch pins the guest entrypoint; take that pin from the real lock.
+  grep -E '^ENTRYPOINT_(COMMIT|SHA256)=' "$REPO_ROOT/build/sources.lock" >> "$LOCK_FIXTURE"
 }
 
 @test "candidate audit is read-only and leaves approval pending" {
