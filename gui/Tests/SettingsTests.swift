@@ -90,6 +90,18 @@ private func waitForLaunchAtLoginUpdate(_ settings: Settings) async {
 }
 
 @MainActor
+@Test func retiredProxyPreferencesAreClearedOnLaunch() {
+    let defaults = makeIsolatedDefaults(#function)
+    defaults.set("Custom", forKey: "com.khr898.ntfsmac.settings.proxyMode")
+    defaults.set("http://127.0.0.1:7890", forKey: "com.khr898.ntfsmac.settings.customProxyURL")
+
+    _ = Settings(defaults: defaults, loginService: LegacyLoginService())
+
+    #expect(defaults.object(forKey: "com.khr898.ntfsmac.settings.proxyMode") == nil)
+    #expect(defaults.object(forKey: "com.khr898.ntfsmac.settings.customProxyURL") == nil)
+}
+
+@MainActor
 @Test func legacyServicesKeepTheOriginalDefaultsBackedBehavior() async {
     let defaults = makeIsolatedDefaults(#function)
     defaults.set(true, forKey: "com.khr898.ntfsmac.settings.launchAtLogin")

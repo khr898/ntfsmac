@@ -344,13 +344,6 @@ make_superseded_caches() {
   [ "$(runtime_alpine_legacy_state "$TEST_HOME")" = "other_content" ]
 }
 
-@test "proxy settings are read from the product's config.toml" {
-  mkdir -p "$PROFILE"
-  printf '[network]\nproxy = "http://proxy.example:3128"\n' > "$PROFILE/config.toml"
-  run runtime_alpine_read_config_proxy "$TEST_HOME"
-  [ "$output" = "http://proxy.example:3128" ]
-}
-
 # --- T16c: the guest ships with ntfsmac and is unpacked offline on first use ---------------------
 
 make_guest_archive() {

@@ -106,7 +106,7 @@ write_guest_versions() {
   run "$SCRIPT" --json
   [ "$status" -eq 0 ]
   [[ "$output" == \{*\} ]] || false
-  [[ "$output" == *'"diagnostic_schema":7'* ]] || false
+  [[ "$output" == *'"diagnostic_schema":8'* ]] || false
   [[ "$output" == *'"root_resolution":"ok"'* ]] || false
   [[ "$output" == *'"healthy":true'* ]] || false
   [[ "$output" == *"\"ntfsmac_version\":\"$EXPECTED_VERSION\""* ]] || false
@@ -141,9 +141,8 @@ write_guest_versions() {
   [[ "$output" == *'"nfs_mount_count":0'* ]] || false
   [[ "$output" == *'"network_helper":"none"'* ]] || false
   [[ "$output" == *'"nfs_transport_contract":"inactive"'* ]] || false
-  [[ "$output" == *'"network_proxy_configured":false'* ]] || false
-  [[ "$output" == *'"network_proxy_source":"none"'* ]] || false
-  [[ "$output" == *'"network_proxy_url":""'* ]]
+  # The guest ships with ntfsmac, so there is no network proxy to report (schema 8).
+  [[ "$output" != *'network_proxy'* ]]
 }
 
 @test "an active vmnet mount satisfies the transport contract" {

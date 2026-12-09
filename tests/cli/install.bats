@@ -149,7 +149,7 @@ STUB
   [ "$status" -eq 0 ]
   run "$PREFIX_DIR/bin/ntfsmac" diagnose --json
   [[ "$output" == \{*\} ]] || false
-  [[ "$output" == *'"diagnostic_schema":7'* ]] || false
+  [[ "$output" == *'"diagnostic_schema":8'* ]] || false
   [[ "$output" == *"\"ntfsmac_version\":\"$EXPECTED_RELEASE\""* ]]
 }
 
@@ -232,6 +232,12 @@ STUB
 }
 
 @test "setup_alpine_environment contract executes anylinuxfs init and announces readiness" {
+  # Only a checkout without a built guest boots anylinuxfs at install; once build-guest.sh has run
+  # here, the real tree bundles one, so use a guest-less copy.
+  [ -x "$REPO_ROOT/vendor/bin/anylinuxfs" ] || skip "vendor/bin not built"
+  make_tree_with_guest
+  rm "$TREE/vendor/guest/guest.tar.zst"
+  mkdir "$TREE/.git"
   local fake_home="$PREFIX_DIR/fakeuser_home"
   mkdir -p "$fake_home"
   local stub_bin
@@ -249,7 +255,7 @@ STUB
 
   export NTFSMAC_SKIP_RUNTIME_INIT=0
   export NTFSMAC_ANYLINUXFS_BIN="$stub_bin"
-  NTFSMAC_TARGET_USER="testuser" NTFSMAC_TARGET_HOME="$fake_home" run "$SCRIPT"
+  NTFSMAC_TARGET_USER="testuser" NTFSMAC_TARGET_HOME="$fake_home" run "$TREE/install.sh"
   rm -rf "$(dirname "$stub_bin")"
   [ "$status" -eq 0 ]
   [[ "$output" == *"setting up microVM environment and installing Alpine runtime"* ]] || false

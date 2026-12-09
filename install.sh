@@ -344,69 +344,6 @@ install_is_root() {
   [[ $EUID -eq 0 || "${NTFSMAC_INSTALL_ASSUME_ROOT:-}" == "1" ]]
 }
 
-# valid_proxy_url <url> — scheme://[user[:pass]@]host[:port][/], nothing else (audit F3). The value
-# ends up in config.toml and proxy env vars; rejecting quotes, pipes, spaces, `$`, backticks and
-# newlines up front means no later consumer has to be careful with it.
-valid_proxy_url() {
-  local re='^(https?|socks5h?)://([A-Za-z0-9._~%-]+(:[A-Za-z0-9._~%-]*)?@)?[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$'
-  [[ "${1:-}" =~ $re ]]
-}
-
-# _write_proxy_config <conf_dir> <proxy_url> — self-contained (no other install.sh functions) so it
-# can run under `sudo -u <user> bash -c "$(declare -f _write_proxy_config) ..."`. Refuses symlinks,
-# writes a temp file in the same directory and renames it into place.
-_write_proxy_config() {
-  local conf_dir="$1" proxy_url="$2"
-  local conf_file="$conf_dir/config.toml" tmp
-  if [[ -L "$conf_dir" || -L "$conf_file" ]]; then
-    echo "install.sh: refusing to write proxy config — $conf_dir or $conf_file is a symlink" >&2
-    return 1
-  fi
-  mkdir -p "$conf_dir" || return 1
-  tmp="$(mktemp "$conf_dir/config.toml.XXXXXX")" || return 1
-  if [[ -f "$conf_file" ]]; then
-    # Drop every proxy line inside [network] and put the new one right under the header; other
-    # sections (e.g. [alpine] proxy) are left untouched. No [network] section → append one.
-    awk -v p="$proxy_url" '
-      /^[[:space:]]*\[/ {
-        in_net = ($0 ~ /^[[:space:]]*\[network\]/)
-        print
-        if (in_net && !done) { print "proxy = \"" p "\""; done = 1 }
-        next
-      }
-      in_net && /^[[:space:]]*proxy[[:space:]]*=/ { next }
-      { print }
-      END { if (!done) { print ""; print "[network]"; print "proxy = \"" p "\"" } }
-    ' "$conf_file" > "$tmp" || { rm -f "$tmp"; return 1; }
-  else
-    printf '[network]\nproxy = "%s"\n' "$proxy_url" > "$tmp" || { rm -f "$tmp"; return 1; }
-  fi
-  chmod 644 "$tmp" && mv -f "$tmp" "$conf_file" || { rm -f "$tmp"; return 1; }
-}
-
-# save_proxy_to_config <target_home> <proxy_url> [target_user] — as root, the write happens as the
-# target user, so nothing in their home ever becomes root-owned and no symlink they plant can
-# redirect a root write (audit F2/F3).
-save_proxy_to_config() {
-  local target_home="${1:-}"
-  local proxy_url="${2:-}"
-  local target_user="${3:-}"
-  [[ -z "$target_home" || -z "$proxy_url" ]] && return 0
-  if ! valid_proxy_url "$proxy_url"; then
-    echo "install.sh: HARD-STOP — invalid proxy URL (expected scheme://[user[:pass]@]host[:port])" >&2
-    return 1
-  fi
-
-  local conf_dir
-  conf_dir="$(install_profile_dir "$target_home")"
-  if install_is_root && [[ -n "$target_user" && "$target_user" != "root" ]]; then
-    sudo -u "$target_user" /bin/bash -c "$(declare -f _write_proxy_config); _write_proxy_config \"\$1\" \"\$2\"" \
-      _ "$conf_dir" "$proxy_url"
-  else
-    _write_proxy_config "$conf_dir" "$proxy_url"
-  fi
-}
-
 setup_alpine_environment() {
   if [[ "${NTFSMAC_SKIP_RUNTIME_INIT:-}" == "1" ]]; then
     return 0
@@ -414,7 +351,6 @@ setup_alpine_environment() {
 
   local target_user="${1:-}"
   local target_home="${2:-}"
-  local target_proxy="${3:-}"
 
   echo "install.sh: setting up microVM environment and installing Alpine runtime (takes ~1-2 min)..."
 
@@ -425,24 +361,6 @@ setup_alpine_environment() {
   local profile_dir log_dir
   profile_dir="$(install_profile_dir "$target_home")"
   log_dir="$(install_log_dir "$target_home")"
-  if [[ -z "$target_proxy" ]]; then
-    if [[ -f "$profile_dir/config.toml" ]]; then
-      target_proxy="$(awk -F'=' '
-        /^\[network\]/ { in_net=1; in_alp=0; next }
-        /^\[alpine\]/ { in_alp=1; in_net=0; next }
-        /^\[/ { in_net=0; in_alp=0; next }
-        (in_net || in_alp) && /^[[:space:]]*proxy[[:space:]]*=/ {
-          val = $2
-          gsub(/^[[:space:]]*["\047]|["\047][[:space:]]*$/, "", val)
-          print val
-          exit
-        }
-      ' "$profile_dir/config.toml" 2>/dev/null || true)"
-    fi
-  fi
-  if [[ -z "$target_proxy" ]]; then
-    target_proxy="${NTFSMAC_PROXY:-${HTTP_PROXY:-${http_proxy:-}}}"
-  fi
 
   local anylinuxfs_bin="${NTFSMAC_ANYLINUXFS_BIN:-$PREFIX/bin/anylinuxfs}"
   if [[ -x "$anylinuxfs_bin" ]]; then
@@ -451,11 +369,6 @@ setup_alpine_environment() {
         HOME="$target_home" \
         NTFSMAC_PROFILE_DIR="$profile_dir" \
         NTFSMAC_LOG_DIR="$log_dir" \
-        HTTP_PROXY="${target_proxy:-${HTTP_PROXY:-}}" \
-        HTTPS_PROXY="${target_proxy:-${HTTPS_PROXY:-}}" \
-        http_proxy="${target_proxy:-${http_proxy:-}}" \
-        https_proxy="${target_proxy:-${https_proxy:-}}" \
-        NTFSMAC_PROXY="${target_proxy:-${NTFSMAC_PROXY:-}}" \
         "$anylinuxfs_bin" init || {
         echo "install.sh: WARN — anylinuxfs init encountered an issue (runtime will initialize on first mount)" >&2
         return 0
@@ -467,11 +380,6 @@ setup_alpine_environment() {
       HOME="$target_home" \
       NTFSMAC_PROFILE_DIR="$profile_dir" \
       NTFSMAC_LOG_DIR="$log_dir" \
-      HTTP_PROXY="${target_proxy:-${HTTP_PROXY:-}}" \
-      HTTPS_PROXY="${target_proxy:-${HTTPS_PROXY:-}}" \
-      http_proxy="${target_proxy:-${http_proxy:-}}" \
-      https_proxy="${target_proxy:-${https_proxy:-}}" \
-      NTFSMAC_PROXY="${target_proxy:-${NTFSMAC_PROXY:-}}" \
       "$anylinuxfs_bin" init || {
         echo "install.sh: WARN — anylinuxfs init encountered an issue (runtime will initialize on first mount)" >&2
         return 0
@@ -490,15 +398,7 @@ main() {
   # Self-elevate to root: the privileged helper and system rely on root:wheel ownership and
   # strict non-writability for security. Only tests opt out via NTFSMAC_SKIP_ROOT_CHECK=1.
   if [[ "${NTFSMAC_SKIP_ROOT_CHECK:-}" != "1" && $EUID -ne 0 ]]; then
-    exec sudo -k \
-      HTTP_PROXY="${HTTP_PROXY:-}" \
-      HTTPS_PROXY="${HTTPS_PROXY:-}" \
-      ALL_PROXY="${ALL_PROXY:-}" \
-      http_proxy="${http_proxy:-}" \
-      https_proxy="${https_proxy:-}" \
-      all_proxy="${all_proxy:-}" \
-      NTFSMAC_PROXY="${NTFSMAC_PROXY:-}" \
-      "$0" "$@"
+    exec sudo -k "$0" "$@"
   fi
 
   # `--no-path-link`: the GUI's privileged helper runs this same script (already root, via
@@ -506,7 +406,6 @@ main() {
   # explicit product decision, a GUI-only install must not expose `ntfsmac` on a Terminal PATH
   # the user never asked for. Standalone/tap installs (no flag) keep the symlink unchanged.
   local skip_link=""
-  local cli_proxy=""
   # D8: `--product app --prefix <runtime>` is how the GUI's helper stages its own runtime tree,
   # separate from any CLI install; it never links onto PATH and keeps its own folders.
   local product="cli"
@@ -516,13 +415,6 @@ main() {
     case "$arg" in
       --no-path-link)
         skip_link=1
-        ;;
-      --proxy)
-        i=$((i + 1))
-        cli_proxy="${!i:-}"
-        ;;
-      --proxy=*)
-        cli_proxy="${arg#--proxy=}"
         ;;
       --product)
         i=$((i + 1))
@@ -552,11 +444,6 @@ main() {
       ;;
   esac
 
-  if [[ -n "$cli_proxy" ]] && ! valid_proxy_url "$cli_proxy"; then
-    echo "install.sh: HARD-STOP — invalid proxy URL (expected scheme://[user[:pass]@]host[:port]); nothing installed" >&2
-    exit 1
-  fi
-
   refuse_non_arm64 || exit 1
   refuse_insecure_prefix || exit 1
   refuse_while_mounted || exit 1
@@ -585,16 +472,11 @@ main() {
   target_user="$(resolve_target_user)"
   target_home="$(resolve_target_home "$target_user")"
 
-  if [[ -n "$cli_proxy" ]]; then
-    save_proxy_to_config "$target_home" "$cli_proxy" "$target_user" || \
-      echo "install.sh: WARN — proxy not saved to config.toml" >&2
-  fi
-
   wipe_anylinuxfs_store "$target_home"
   if [[ "$guest" == bundled ]]; then
     echo "install.sh: bundled guest installed — the first mount sets it up offline"
   else
-    setup_alpine_environment "$target_user" "$target_home" "$cli_proxy"
+    setup_alpine_environment "$target_user" "$target_home"
   fi
 
   echo "install.sh: installed to $PREFIX (NTFSMAC_REPO=$NTFSMAC_REPO)"

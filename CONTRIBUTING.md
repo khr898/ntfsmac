@@ -20,7 +20,9 @@ privilege boundary) — don't re-litigate those in a PR without discussion first
   works and the first mount downloads Alpine instead. To bundle it like a release does (offline
   first mount, and required by `./build.command`), run `build/build-all.sh`, then
   `build/build-guest.sh`. It boots the guest once on this Mac, so it needs network access and
-  a Mac that allows virtualization (not inside a VM). It empties logs and caches, refuses to archive a guest that holds
+  a Mac that allows virtualization (not inside a VM). Behind a proxy, export `HTTPS_PROXY` (or
+  `NTFSMAC_PROXY`) first: the build passes it to the Alpine image pull and to `apk` in the
+  guest. It empties logs and caches, refuses to archive a guest that holds
   your home path, user or host name, or a URL with a password, and gives the same sha256 for
   the same guest. If `build/guest.lock` then changes, you built a different guest from the
   committed one: don't commit it unless you're releasing.

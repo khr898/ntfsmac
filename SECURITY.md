@@ -68,8 +68,7 @@ time isn't SLA-backed, but security reports get priority over feature work.
   `/usr/local` and its parents are root-owned and not writable by others). The GUI's privileged
   helper never runs anything from Homebrew paths.
 - **Files in your home:** root-run install steps never take ownership of or write through paths in
-  your home directory (`~/.anylinuxfs`); the proxy setting is written as you. A `--proxy` value must
-  be a plain `scheme://[user[:pass]@]host[:port]` URL.
+  your home directory (`~/.anylinuxfs`).
 - **Session ownership:** PF anchors, PF enable references, and VPN-bypass routes are per mount.
   Teardown must never flush global PF state, delete a default route, or release another active
   session's resources. Cleanup that cannot be proven stays retryable and non-green.

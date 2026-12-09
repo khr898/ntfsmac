@@ -42,7 +42,8 @@ host-only network. It comes as a command-line tool and a menu-bar app.
 - Uninstalling removes everything ntfsmac created.
 
 **Network and privacy**
-- Proxy support (direct, system or custom HTTP/HTTPS/SOCKS5) for setup downloads.
+- Nothing is downloaded after install: the Linux guest ships with the app and the CLI, so
+  restrictive networks and proxies don't matter.
 - Works alongside iCloud Private Relay and VPNs.
 - Each mount gets its own firewall rules and network route, and removing them never touches
   another mount's.
@@ -94,12 +95,6 @@ op read "op://vault/drive/password" | ntfsmac mount disk4s1 --bitlocker-credenti
 ```
 
 The key is never saved, and never appears in shell history, process listings or logs.
-
-### Proxy
-
-In the app: **Settings → Network Proxy** (Direct, System or Custom). In the CLI, set it at
-install time with `install.sh --proxy http://127.0.0.1:7890`, or with `NTFSMAC_PROXY` /
-`HTTPS_PROXY`. `ntfsmac diagnose` shows the active proxy, with credentials masked.
 
 ## Troubleshooting
 

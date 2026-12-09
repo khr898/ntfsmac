@@ -203,29 +203,6 @@ public struct PreferencesView: View {
 
             Divider()
 
-            row("Network Proxy", networkProxySubtitle) {
-                Picker("Network Proxy", selection: $settings.proxyMode) {
-                    Text("Direct").tag(ProxyMode.direct)
-                    Text("System").tag(ProxyMode.system)
-                    Text("Custom").tag(ProxyMode.custom)
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .accessibilityLabel("Network Proxy")
-            }
-
-            if settings.proxyMode == .custom {
-                row("Proxy URL", "HTTP, HTTPS, or SOCKS5 address") {
-                    TextField("http://127.0.0.1:7890", text: $settings.customProxyURL)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 11))
-                        .frame(width: 140)
-                        .accessibilityLabel("Custom Proxy URL")
-                }
-            }
-
-            Divider()
-
             row("Reinstall privileged helper", "Repair the SMJobBless XPC helper") {
                 HStack(spacing: 6) {
                     if installer.state == .installing {
@@ -291,20 +268,6 @@ public struct PreferencesView: View {
 
     private var launchAtLoginSubtitle: String {
         settings.launchAtLoginMessage ?? "Start ntfsmac automatically on login"
-    }
-
-    private var networkProxySubtitle: String {
-        switch settings.proxyMode {
-        case .direct:
-            return "Direct connection without a proxy"
-        case .system:
-            if let detected = settings.detectedSystemProxy {
-                return "Detected: \(detected)"
-            }
-            return "No system proxy detected"
-        case .custom:
-            return "Route microVM through custom proxy"
-        }
     }
 
     private var updateTitle: String {
