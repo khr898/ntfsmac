@@ -163,6 +163,27 @@ write_guest_versions() {
   [[ "$output" == *'"healthy":true'* ]]
 }
 
+@test "a .local name that no longer resolves is verified from nfsstat" {
+  unset NTFSMAC_RESOLVED_IP_OVERRIDE
+  export NTFSMAC_NFS_MOUNT_COUNT_OVERRIDE="1"
+  export NTFSMAC_NFS_MOUNT_OUTPUT_OVERRIDE="disk9999s9.local:/mnt/Test on /Volumes/Test (nfs, nodev, nosuid)"
+  # The bogus .local name never resolves via mDNS, but nfsstat still knows the kernel's server IP.
+  export NTFSMAC_NFSSTAT_OUTPUT_OVERRIDE="/Volumes/Test from disk9999s9.local:/mnt/Test
+  -- Current mount parameters:
+     NFS parameters: vers=3,tcp,soft,intr,nolocks
+     File system locations:
+       /mnt/Test @ disk9999s9.local (172.16.0.2)"
+  export NTFSMAC_BRIDGE_OVERRIDE="up"
+  export NTFSMAC_NETWORK_HELPER_OVERRIDE="vmnet"
+  export NTFSMAC_ROUTE_INTERFACE_OVERRIDE="bridge100"
+
+  run "$SCRIPT" --json
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"nfs_transport_contract":"expected_vmnet"'* ]] || false
+  [[ "$output" == *'"healthy":true'* ]]
+}
+
 @test "a loopback gvproxy mount violates the vmnet-only transport contract" {
   export NTFSMAC_NFS_MOUNT_COUNT_OVERRIDE="1"
   export NTFSMAC_NFS_MOUNT_OUTPUT_OVERRIDE="disk4s2.local:/mnt/Test on /Volumes/Test (nfs, soft)"
