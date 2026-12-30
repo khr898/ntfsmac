@@ -532,7 +532,20 @@ public struct RealCommandRunner: PrivilegedCommandRunning {
         var spawnAttrs: posix_spawnattr_t?
         posix_spawnattr_init(&spawnAttrs)
         defer { posix_spawnattr_destroy(&spawnAttrs) }
-        posix_spawnattr_setflags(&spawnAttrs, Int16(POSIX_SPAWN_SETPGROUP))
+        // Reset SIGTERM/SIGINT to default and unblock signals so children do not inherit
+        // SIG_IGN from launchd/test harnesses and can shut down cleanly on timeout.
+        var defaultSignals = sigset_t()
+        sigemptyset(&defaultSignals)
+        sigaddset(&defaultSignals, SIGTERM)
+        sigaddset(&defaultSignals, SIGINT)
+        posix_spawnattr_setsigdefault(&spawnAttrs, &defaultSignals)
+        var emptyMask = sigset_t()
+        sigemptyset(&emptyMask)
+        posix_spawnattr_setsigmask(&spawnAttrs, &emptyMask)
+        posix_spawnattr_setflags(
+            &spawnAttrs,
+            Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK)
+        )
         posix_spawnattr_setpgroup(&spawnAttrs, 0)
 
         let argvStrings = [executablePath] + arguments
