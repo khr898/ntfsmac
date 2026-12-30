@@ -54,6 +54,13 @@ load_runtime_alpine_contract_for_list() {
 # own profile and log folders (runtime-alpine.sh, T16c/D8) instead of ~/.anylinuxfs. Fails when
 # the folders can't be set up, so anylinuxfs never falls back to the shared legacy location.
 use_product_dirs_for_anylinuxfs() {
+  local -a missing=()
+  [[ ! -r "$LIST_DRIVES_LIB_DIR/lock.sh" && ! -r "$LIST_DRIVES_LIB_DIR/../../build/lib/lock.sh" ]] && missing+=("lock.sh")
+  [[ ! -r "$LIST_DRIVES_LIB_DIR/runtime-alpine.sh" ]] && missing+=("runtime-alpine.sh")
+  if [[ ${#missing[@]} -gt 0 ]]; then
+    echo "mount: FATAL — pinned Alpine runtime metadata is missing (${missing[*]}); reinstall ntfsmac" >&2
+    return 1
+  fi
   load_runtime_alpine_contract_for_list || return 1
   local home
   home="$(runtime_alpine_resolve_home)"
