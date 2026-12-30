@@ -15,7 +15,7 @@ public protocol UpdateSignatureVerifying: Sendable {
 public struct CryptoKitUpdateSignatureVerifier: UpdateSignatureVerifying {
     /// Official release signing public key (Ed25519, 32 bytes raw representation in base64).
     /// Releases are signed offline with the corresponding private key.
-    public static let defaultPublicKeyBase64 = "MlcCyStTTvXrlLZ/lBceSKWUZ6JGfqHZUXCbzADQHlA="
+    public static let defaultPublicKeyBase64 = "qXFmfC9mcv3iQKAEjkr4XbngD2srb6uMfzCSIRdWeAk="
 
     private let publicKey: Curve25519.Signing.PublicKey
 
