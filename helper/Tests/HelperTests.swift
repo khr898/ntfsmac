@@ -306,6 +306,45 @@ private func awaitReply(_ body: (@escaping (Data?, String?) -> Void) -> Void) as
     #expect(error == nil)
     #expect(runner.calls.count == 1)
     #expect(runner.calls[0].arguments == ["unmount", "/Volumes/MyDrive"])
+    #expect(runner.timeouts[0] == 90.0)
+}
+
+@Test func unmountAllUses90SecondTimeoutPerTarget() throws {
+    let runner = FakeRunner()
+    let service = HelperService(authorizer: AllowAllAuthorizer(), replayGuard: AuthorizationReplayGuard(), rightsRemover: {}, runner: runner, ntfsmacPrefix: "/opt/test-prefix")
+    let result = reply { service.unmountAll(targets: ["disk2s1", "/Volumes/Data"], authorization: testAuth(), reply: $0) }
+    #expect(result.error == nil)
+    #expect(runner.timeouts == [90.0, 90.0, 30.0])
+}
+
+@Test func timedRunnerKillsChildProcessGroupOnTimeout() throws {
+    let tmpDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("ntfsmac-rwp-pgid-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+    let pidFile = tmpDir.appendingPathComponent("grandchild.pid")
+    let script = tmpDir.appendingPathComponent("hang.sh")
+    try """
+    #!/bin/sh
+    sleep 30 &
+    echo $! > "\(pidFile.path)"
+    wait
+    """.write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+    let runner = RealCommandRunner()
+    let result = runner.run("/bin/sh", [script.path], timeout: 0.4)
+    #expect(result.exitCode == RealCommandRunner.timeoutExitCode)
+    #expect(result.output.hasPrefix("command timed out"))
+
+    let pidText = try String(contentsOf: pidFile, encoding: .utf8)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    let grandchildPID = try #require(pid_t(pidText))
+    defer { _ = Darwin.kill(grandchildPID, SIGKILL) }
+    // Give the kernel a brief moment to finish reaping after SIGKILL.
+    usleep(100_000)
+    #expect(Darwin.kill(grandchildPID, 0) != 0)
 }
 
 @Test func teardownOmitsSessionArgWhenNil() async {

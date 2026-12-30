@@ -420,7 +420,7 @@ public struct RealCommandRunner: PrivilegedCommandRunning {
 
     public init() {}
 
-    private func configureEnvironment(for process: Process) {
+    private func buildEnvironment(for process: Process? = nil) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
         if let connection = NSXPCConnection.current() {
             let uid = connection.effectiveUserIdentifier
@@ -447,7 +447,12 @@ public struct RealCommandRunner: PrivilegedCommandRunning {
                 env["NTFSMAC_PRESERVE_PRIVATE_RELAY"] = "1"
             }
         }
-        process.environment = env
+        process?.environment = env
+        return env
+    }
+
+    private func configureEnvironment(for process: Process) {
+        _ = buildEnvironment(for: process)
     }
 
     private func createSecureOutputFile() -> (url: URL, handle: FileHandle)? {
@@ -503,10 +508,7 @@ public struct RealCommandRunner: PrivilegedCommandRunning {
         if geteuid() == 0 && !isSecureRootOwnedExecutable(atPath: executablePath) {
             return CommandResult(output: refusedExecutionMessage(for: executablePath), exitCode: -1)
         }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executablePath)
-        process.arguments = arguments
-        configureEnvironment(for: process)
+        let env = buildEnvironment()
 
         guard let (outputURL, outputHandle) = createSecureOutputFile() else {
             return CommandResult(output: "helper: failed to create command output file", exitCode: -1)
@@ -515,35 +517,93 @@ public struct RealCommandRunner: PrivilegedCommandRunning {
             try? outputHandle.close()
             try? FileManager.default.removeItem(at: outputURL)
         }
-        process.standardOutput = outputHandle
-        process.standardError = outputHandle
 
-        do {
-            try process.run()
-        } catch {
-            return CommandResult(output: "helper: failed to launch \(executablePath): \(error)", exitCode: -1)
+        // Spawn in a dedicated process group (pgroup = 0 -> pgid == child pid) so a timeout
+        // signals the entire command tree (e.g. ntfsmac -> unmount.sh -> anylinuxfs unmount)
+        // rather than killing only the wrapper PID and stranding its descendants.
+        var fileActions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&fileActions)
+        defer { posix_spawn_file_actions_destroy(&fileActions) }
+        let outFD = outputHandle.fileDescriptor
+        posix_spawn_file_actions_addopen(&fileActions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_adddup2(&fileActions, outFD, STDOUT_FILENO)
+        posix_spawn_file_actions_adddup2(&fileActions, outFD, STDERR_FILENO)
+
+        var spawnAttrs: posix_spawnattr_t?
+        posix_spawnattr_init(&spawnAttrs)
+        defer { posix_spawnattr_destroy(&spawnAttrs) }
+        posix_spawnattr_setflags(&spawnAttrs, Int16(POSIX_SPAWN_SETPGROUP))
+        posix_spawnattr_setpgroup(&spawnAttrs, 0)
+
+        let argvStrings = [executablePath] + arguments
+        var argv: [UnsafeMutablePointer<CChar>?] = argvStrings.map { strdup($0) } + [nil]
+        defer { for ptr in argv { free(ptr) } }
+
+        let envStrings = env.map { "\($0.key)=\($0.value)" }
+        var envp: [UnsafeMutablePointer<CChar>?] = envStrings.map { strdup($0) } + [nil]
+        defer { for ptr in envp { free(ptr) } }
+
+        var childPID: pid_t = 0
+        let spawnStatus = posix_spawn(
+            &childPID,
+            executablePath,
+            &fileActions,
+            &spawnAttrs,
+            &argv,
+            &envp
+        )
+        guard spawnStatus == 0 else {
+            return CommandResult(
+                output: "helper: failed to launch \(executablePath): \(String(cString: strerror(spawnStatus)))",
+                exitCode: -1
+            )
         }
 
-        let processGroup = DispatchGroup()
-        processGroup.enter()
-        DispatchQueue.global(qos: .utility).async {
-            process.waitUntilExit()
-            processGroup.leave()
-        }
-
+        // Use waitid with WNOWAIT while polling so childPID is not reaped until after any
+        // timeout group-kill completes — guaranteeing the kernel cannot reuse its PGID early.
+        let timeoutNanoseconds = max(1_000_000, Int64(timeout * 1_000_000_000))
+        let clockNow = { DispatchTime.now().uptimeNanoseconds }
+        let deadline = clockNow() &+ UInt64(timeoutNanoseconds)
         var timedOut = false
-        let timeoutMilliseconds = max(1, Int(timeout * 1_000))
-        if processGroup.wait(timeout: .now() + .milliseconds(timeoutMilliseconds)) == .timedOut {
-            timedOut = true
-            process.terminate()
-            // A process stuck in a kernel-backed device operation may ignore SIGTERM. Keep the
-            // caller bounded and escalate only that exact child after a short grace period.
-            if processGroup.wait(timeout: .now() + .milliseconds(250)) == .timedOut {
-                if process.isRunning {
-                    _ = Darwin.kill(process.processIdentifier, SIGKILL)
+
+        func childHasExited() -> Bool {
+            var info = siginfo_t()
+            while true {
+                let rc = waitid(P_PID, id_t(childPID), &info, WEXITED | WNOHANG | WNOWAIT)
+                if rc == 0 {
+                    return info.si_pid != 0
                 }
-                _ = processGroup.wait(timeout: .now() + .milliseconds(250))
+                if errno == EINTR { continue }
+                return true
             }
+        }
+
+        while !childHasExited() {
+            if clockNow() >= deadline {
+                timedOut = true
+                break
+            }
+            usleep(25_000)
+        }
+
+        if timedOut {
+            // Give the child's own traps (e.g. run_with_progress _rwp_cleanup) a full grace
+            // window to finish cleaning up descendants before escalating to SIGKILL on the group.
+            _ = Darwin.kill(-childPID, SIGTERM)
+            let graceDeadline = clockNow() &+ 1_000_000_000
+            while !childHasExited() && clockNow() < graceDeadline {
+                usleep(25_000)
+            }
+            _ = Darwin.kill(-childPID, SIGKILL)
+        }
+
+        var status: Int32 = 0
+        while waitpid(childPID, &status, 0) < 0 && errno == EINTR {}
+        let exitCode: Int32
+        if (status & 0x7f) == 0 {
+            exitCode = (status >> 8) & 0xff
+        } else {
+            exitCode = -(status & 0x7f)
         }
 
         try? outputHandle.synchronize()
@@ -552,7 +612,7 @@ public struct RealCommandRunner: PrivilegedCommandRunning {
             let suffix = output.isEmpty ? "" : "\n\(output)"
             return CommandResult(output: "command timed out\(suffix)", exitCode: Self.timeoutExitCode)
         }
-        return CommandResult(output: output, exitCode: process.terminationStatus)
+        return CommandResult(output: output, exitCode: exitCode)
     }
 
     public func runPipingStdin(_ input: String, to executablePath: String, _ arguments: [String]) -> CommandResult {
@@ -733,9 +793,13 @@ public final class HelperService: NSObject, HelperXPCProtocol {
             reply(nil, "rejected: unmount target \"\(target)\" is neither a valid device nor a /Volumes/ path")
             return
         }
-        let result = runner.run("\(resolvePrefix())/bin/ntfsmac", ["unmount", target], timeout: 30.0)
+        let result = runner.run("\(resolvePrefix())/bin/ntfsmac", ["unmount", target], timeout: Self.unmountTimeout)
         encode(result, reply: reply)
     }
+
+    /// Exceeds `cli/commands/unmount.sh`'s own bounded budget (60s unmount + status/wait/stop
+    /// grace) so the CLI finishes clean teardown instead of being SIGKILL'd mid-cleanup at 30s.
+    static let unmountTimeout: TimeInterval = 90.0
 
     public func unmountAll(targets: [String], authorization: Data, reply: @escaping (Data?, String?) -> Void) {
         guard authorize(.unmount, authorization, reply: reply) else { return }
@@ -753,7 +817,7 @@ public final class HelperService: NSObject, HelperXPCProtocol {
         var outputs: [String] = []
         var firstFailure: Int32 = 0
         for target in targets {
-            let result = runner.run("\(prefix)/bin/ntfsmac", ["unmount", target], timeout: 30.0)
+            let result = runner.run("\(prefix)/bin/ntfsmac", ["unmount", target], timeout: Self.unmountTimeout)
             if !result.output.isEmpty { outputs.append(result.output) }
             if result.exitCode != 0 && firstFailure == 0 { firstFailure = result.exitCode }
         }

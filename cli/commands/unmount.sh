@@ -30,6 +30,72 @@ usage() {
   echo "usage: unmount.sh <device_or_mount_point>" >&2
 }
 
+# Inspect `anylinuxfs status` (stdout + stderr) for the exact target session without affecting
+# sibling drives (e.g. disk5s1 vs disk5s10 vs disk5s2). Prints one of:
+#   mounted | unmounted_running | not_yet_running | gone | unknown
+unmount_instance_state() {
+  local arg="$1" security_session="${2:-}"
+  local tmp state="gone" line
+  tmp="$(mktemp)" || { printf 'unknown\n'; return 0; }
+  trap 'rm -f -- "$tmp"; trap - INT; kill -INT $$' INT
+  trap 'rm -f -- "$tmp"; trap - TERM; kill -TERM $$' TERM
+  if ! run_with_progress "${NTFSMAC_UNMOUNT_STATUS_TIMEOUT:-5}" 5 "unmount: checking session" "$tmp" \
+    /bin/sh -c '"$1" status 2>&1' _ "$ANYLINUXFS_BIN"; then
+    rm -f "$tmp"
+    trap - INT TERM
+    printf 'unknown\n'
+    return 0
+  fi
+
+  local dev_arg=""
+  if [[ "$arg" == /dev/* ]]; then
+    dev_arg="$arg"
+  elif [[ -n "$security_session" ]]; then
+    dev_arg="/dev/${security_session}"
+  fi
+
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    if [[ -n "$dev_arg" && "$line" == "${dev_arg} on "* ]]; then
+      state="mounted"
+      break
+    fi
+    if [[ "$arg" == /Volumes/* && "$line" == *" on ${arg} ("* ]]; then
+      state="mounted"
+      break
+    fi
+    if [[ -n "$dev_arg" && "$line" == "Drive ${dev_arg} no longer mounted"* ]]; then
+      state="unmounted_running"
+    elif [[ -n "$dev_arg" && "$line" == "Drive ${dev_arg} not mounted yet"* ]]; then
+      state="not_yet_running"
+    fi
+  done < "$tmp"
+
+  rm -f "$tmp"
+  trap - INT TERM
+  printf '%s\n' "$state"
+}
+
+# Poll `unmount_instance_state` until the session disappears or `timeout_secs` elapses.
+# Echoes the last observed state.
+wait_for_session_gone() {
+  local arg="$1" security_session="$2" timeout_secs="$3"
+  local poll="${NTFSMAC_UNMOUNT_POLL_INTERVAL:-0.25}"
+  local start=$SECONDS state="unknown"
+  while true; do
+    state="$(unmount_instance_state "$arg" "$security_session")"
+    if [[ "$state" != "unmounted_running" && "$state" != "not_yet_running" ]]; then
+      printf '%s\n' "$state"
+      return 0
+    fi
+    if (( SECONDS - start >= timeout_secs )); then
+      printf '%s\n' "$state"
+      return 1
+    fi
+    sleep "$poll"
+  done
+}
+
 cmd_unmount() {
   # Self-elevate via sudo so security teardown (releasing the PF token via pfctl -X,
   # flushing the PF child anchor, removing host routes, and clearing /var/run state)
@@ -110,9 +176,52 @@ cmd_unmount() {
   # wedged guest VM/NFS server must never leave the user staring at a silent blocked terminal.
   # outfile "-": anylinuxfs's own live output stays visible in real time, not buffered.
   use_product_dirs_for_anylinuxfs || return 1
-  if ! run_with_progress "${NTFSMAC_UNMOUNT_TIMEOUT:-60}" 10 "unmount" - "$ANYLINUXFS_BIN" unmount "$arg"; then
+  local unmount_rc=0
+  run_with_progress "${NTFSMAC_UNMOUNT_TIMEOUT:-60}" 10 "unmount" - "$ANYLINUXFS_BIN" unmount "$arg" || unmount_rc=$?
+
+  # Confirm both that the NFS share is actually detached (anylinuxfs's unmount_nfs_subdirs
+  # swallows diskutil unmount failures) and that the session's VM daemon exited so the next
+  # mount cannot collide with a still-held /dev/rdiskNsM flock (issue #32).
+  local state stop_arg="$arg"
+  [[ -n "$security_session" ]] && stop_arg="/dev/${security_session}"
+  state="$(unmount_instance_state "$arg" "$security_session")"
+
+  if [[ "$unmount_rc" -eq 0 && "$state" == "mounted" ]]; then
+    echo "unmount: $target is still mounted (device may be busy)" >&2
+    return 1
+  fi
+
+  if [[ "$state" == "unmounted_running" || "$state" == "not_yet_running" ]]; then
+    state="$(wait_for_session_gone "$arg" "$security_session" "${NTFSMAC_UNMOUNT_WAIT_TIMEOUT:-8}")" || true
+  fi
+
+  if [[ "$state" == "unmounted_running" || "$state" == "not_yet_running" ]]; then
+    run_with_progress "${NTFSMAC_STOP_TIMEOUT:-8}" 5 "unmount: stopping session" - \
+      "$ANYLINUXFS_BIN" stop "$stop_arg" </dev/null || true
+    state="$(wait_for_session_gone "$arg" "$security_session" "${NTFSMAC_UNMOUNT_STOP_WAIT_TIMEOUT:-2}")" || true
+  fi
+
+  # Only escalate to `stop --force` once confirmed NOT mounted: safe for the filesystem, and
+  # scoped by exact target so sibling drives stay untouched.
+  if [[ "$state" == "unmounted_running" || "$state" == "not_yet_running" ]]; then
+    run_with_progress "${NTFSMAC_STOP_TIMEOUT:-8}" 5 "unmount: force-stopping session" - \
+      "$ANYLINUXFS_BIN" stop --force "$stop_arg" </dev/null || true
+    sleep "${NTFSMAC_UNMOUNT_POLL_INTERVAL:-0.25}"
+    state="$(unmount_instance_state "$arg" "$security_session")"
+  fi
+
+  if [[ "$state" == "unmounted_running" || "$state" == "not_yet_running" ]]; then
+    echo "unmount: failed to stop lingering VM session for $target (device may remain locked)" >&2
+    return 1
+  fi
+
+  if [[ "$unmount_rc" -ne 0 ]]; then
     echo "unmount: failed to unmount $target" >&2
     return 1
+  fi
+
+  if [[ "$state" == "unknown" ]]; then
+    echo "unmount: WARN — could not confirm VM session exit for $target" >&2
   fi
 
   if [[ -n "$security_session" ]]; then
