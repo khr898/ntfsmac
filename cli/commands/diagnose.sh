@@ -475,6 +475,11 @@ check_nfs_transport_contract() {
       else
         resolved="$(/usr/bin/dscacheutil -q host -a name "$host" 2>/dev/null \
           | awk '/^ip_address: / { print $2 }')"
+        # mDNS can drop a .local name while the kernel mount still knows the server IP.
+        # nfsstat -m reports that IP authoritatively, so a resolve miss must not degrade health.
+        if [[ -z "$resolved" ]]; then
+          resolved="$(nfs_mount_server_ip "$source" "$mount_point" "$nfs_parameters")"
+        fi
       fi
     fi
     if printf '%s\n' "$resolved" | grep -E '^127\.' >/dev/null 2>&1; then
@@ -532,6 +537,23 @@ nfs_mount_is_soft() {
       if (parameters ~ /(^|,)soft(,|$)/) soft = 1
     }
     END { exit soft ? 0 : 1 }
+  ' <<< "$nfs_parameters"
+}
+
+# The server IP the kernel is actually using for a mount, read from `nfsstat -m`'s
+# "File system locations:" line ("<share> @ <host> (<ip>)"). Used only as a fallback when
+# mDNS resolution of the synthetic .local hostname fails; the kernel mount is authoritative.
+nfs_mount_server_ip() {
+  local source="$1" mount_point="$2" nfs_parameters="$3"
+  awk -v header="$mount_point from $source" '
+    $0 == header { in_mount = 1; next }
+    in_mount && $0 !~ /^[[:space:]]/ { exit }
+    in_mount && index($0, "@ ") {
+      ip = $0
+      sub(/.*@[^()]*\(/, "", ip)
+      sub(/\).*/, "", ip)
+      if (ip ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print ip; exit }
+    }
   ' <<< "$nfs_parameters"
 }
 
